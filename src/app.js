@@ -506,6 +506,9 @@
   };
   if(!engine || !window.AbortController || !window.FileReader || !window.TextDecoder)return;
   $('offline-link').hidden=location.protocol!=='https:';
+  // Installable offline app: keep a copy of the pages on the device. Only same-site files are cached.
+  if('serviceWorker' in navigator && (location.protocol==='https:' || location.hostname==='localhost' || location.hostname==='127.0.0.1'))
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
   $('disabled').hidden=true;
   $('file-limit').value='32';
   updateLimit();

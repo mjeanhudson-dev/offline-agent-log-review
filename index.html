@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-EwqcTV16DKgemw0b9TIEMUT40vgfIl0ZranA5ZogJck='; script-src 'sha256-d2mc1lqOXRRfSBb+eUuW2hkwUWcAw7TmYbaWyvpU9Kc='; connect-src 'none'; img-src data:; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-EwqcTV16DKgemw0b9TIEMUT40vgfIl0ZranA5ZogJck='; script-src 'sha256-z9rM+4nK1FGVGqaKhprNRozykyytwk6Zvh7hG1Fy24A='; connect-src 'none'; img-src data:; manifest-src 'self'; worker-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#102d31">
 <link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.webmanifest">
 <title>File Review · Offline log and SHA-256 tools</title>
 <style>:root{
   color-scheme:light;
@@ -1569,6 +1570,9 @@ textarea{width:100%;border:1px solid var(--rule);font-size:1rem}
   };
   if(!engine || !window.AbortController || !window.FileReader || !window.TextDecoder)return;
   $('offline-link').hidden=location.protocol!=='https:';
+  // Installable offline app: keep a copy of the pages on the device. Only same-site files are cached.
+  if('serviceWorker' in navigator && (location.protocol==='https:' || location.hostname==='localhost' || location.hostname==='127.0.0.1'))
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
   $('disabled').hidden=true;
   $('file-limit').value='32';
   updateLimit();
