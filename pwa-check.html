@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest"><title>Offline app check</title></head>
+<body style="font:16px system-ui;margin:20px">
+<h1>Offline app check (preview only)</h1>
+<p>Open index.html first, then this page, then reload this page once.</p>
+<pre id="out">Checking...</pre>
+<script>
+const lines = [], out = document.getElementById('out'); let installable = 'not yet';
+const show = () => out.textContent = lines.concat(['Install prompt offered by Chrome: ' + installable]).join('\n');
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installable = 'YES'; show(); });
+(async () => {
+  try {
+    const m = await (await fetch('manifest.webmanifest')).json();
+    lines.push('Manifest: ' + m.name + ', ' + m.icons.length + ' icons, display ' + m.display);
+    for (const i of m.icons) { const img = new Image(); img.src = i.src; await img.decode(); lines.push('  icon ' + i.src + ': ' + img.naturalWidth + 'x' + img.naturalHeight); }
+    const reg = await navigator.serviceWorker.getRegistration('./');
+    if (!reg) { lines.push('Offline worker: NOT registered (open index.html first)'); show(); return; }
+    await navigator.serviceWorker.ready;
+    lines.push('Registered by index.html: yes');
+    lines.push('Offline worker: ' + (reg.active ? 'active' : 'not active') + ', scope ' + new URL(reg.scope).pathname);
+    lines.push('This page controlled by offline worker: ' + (navigator.serviceWorker.controller ? 'YES' : 'no (reload once)'));
+    await new Promise(r => setTimeout(r, 3000));
+    const keys = (await caches.keys()).filter(k => k.startsWith('file-review-'));
+    lines.push('Offline copies: ' + keys.join(', '));
+    if (keys[0]) { const c = await caches.open(keys[0]); const files = (await c.keys()).map(r => new URL(r.url).pathname.replace(/^\//, '') || './'); lines.push('Files saved offline: ' + files.length); files.forEach(f => lines.push('  ' + f)); }
+  } catch (e) { lines.push('ERROR: ' + e.message); }
+  show();
+})();
+</script></body></html>
