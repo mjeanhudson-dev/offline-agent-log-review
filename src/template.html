@@ -34,6 +34,28 @@
 <button id="tab-review" aria-pressed="true" aria-controls="review"><svg class="icon"><use href="#i-file"/></svg>Review logs</button>
 <button id="tab-compare" aria-pressed="false" aria-controls="compare"><svg class="icon"><use href="#i-compare"/></svg>Compare files</button>
 </nav>
+<div class="control-strip">
+  <div class="row">
+    <label for="file-limit">File size limit</label>
+    <select id="file-limit" autocomplete="off" aria-describedby="limit-help">
+      <option value="32">32 MiB · Phone</option>
+      <option value="128">128 MiB</option>
+      <option value="512">512 MiB</option>
+      <option value="1024">1 GiB</option>
+      <option value="4096">4 GiB</option>
+      <option value="custom">Custom size</option>
+    </select>
+  </div>
+  <div id="custom-row" class="row" hidden>
+    <label for="custom-limit">Limit in MiB</label>
+    <input id="custom-limit" autocomplete="off" type="number" inputmode="numeric" min="1" max="1048576" step="1" required value="8192" aria-describedby="limit-help">
+  </div>
+  <small id="limit-help" role="status" hidden></small>
+</div>
+<div id="progress-box" hidden>
+  <div><small id="progress-text"></small><progress id="progress" aria-labelledby="progress-text" max="1" value="0"></progress></div>
+  <button id="stop">Stop</button>
+</div>
 <div id="review">
 <section id="drop" class="panel">
 <div id="intro">
@@ -58,8 +80,8 @@
 <label class="btn primary"><svg class="icon"><use href="#i-plus"/></svg><span id="pick-label">Choose files</span><input id="files" type="file" multiple disabled></label>
 <label class="btn" id="folder-box" hidden><svg class="icon"><use href="#i-folder"/></svg>Folder<input id="folder" type="file" multiple webkitdirectory disabled></label>
 </div>
-<small id="limits">JSON, JSONL, GZIP &amp; more · 32 MiB per file</small>
-<div id="progress-box" hidden><progress id="progress" max="1" value="0"></progress><button id="stop">Stop</button></div>
+<small id="limits">JSON, JSONL, Gzip, work history CSV &amp; more</small>
+
 </section>
 <div id="notice" role="status"></div>
 <button id="demo" class="panel row">
@@ -93,7 +115,7 @@
 <div class="slot"><label class="btn"><svg class="icon"><use href="#i-file"/></svg><span>Choose file A</span><input type="file" id="first"></label><div id="info0"></div></div>
 <div class="slot"><label class="btn"><svg class="icon"><use href="#i-file"/></svg><span>Choose file B</span><input type="file" id="second"></label><div id="info1"></div></div>
 </div>
-<small>Up to 32 MiB each. Re-select either file to replace it.</small>
+<small>Select either file again to replace it. Both files stay local.</small>
 <details id="hash-check"><summary>Check a known SHA-256</summary>
 <label for="expected">Reference hash for file A</label>
 <textarea id="expected" autocapitalize="off" spellcheck="false" autocomplete="off" rows="3" maxlength="192" placeholder="Paste 64 hexadecimal digits"></textarea>
@@ -111,6 +133,11 @@
 <p><strong>4. Compare copies.</strong> A SHA-256 fingerprint is a short code calculated from the file. Files with the same contents produce the same code. For a direct check, select both files in Compare files.</p>
 <p><strong>5. Share only what you choose.</strong> Preview summary JSON to see the exact download. Clear removes results from both tabs. It leaves your original files alone.</p>
 </details>
+<details><summary>Choosing a file size limit</summary>
+<p>Use the smallest limit that fits your largest file. A 600 MB file fits under 1 GiB. For larger files use Custom size. Enter 8192 for 8 GiB or 16384 for 16 GiB. One MiB is about 1.05 MB. The highest setting is 1 TiB. Start with one large file to see what your device can handle.</p>
+<p>The setting applies to both tabs and to the size after gzip expansion. Large files take longer. Keep the tab open. If a file was too large, increase the limit and tap Retry partial or skipped files. In Compare files, choose the file again. Stop cancels the current work. Clear removes selected files from the session. Reload to restore 32 MiB.</p>
+<p>Above 32 MiB, the reviewer can count more than 100,000 JSONL records. One JSON value or line still needs to fit in 2 MiB. Use one JSON object per line for large exports. For very large record indexes, choose a part of up to 100,000 entries at a time.</p>
+</details>
 <details id="help"><summary>Opening files on Android</summary>
 <p>Open this page in Chrome or Samsung Internet. Tap Choose files, then select local copies in Documents. Folder selection depends on the browser. You can add files in several batches.</p>
 <p>For a hidden .nomedia file, enable hidden files in My Files. Copy the file to Documents and rename only the copy to sample.bin. Avoid saving it in a text editor.</p>
@@ -119,7 +146,7 @@
 </details>
 <details><summary>Privacy and coverage</summary>
 <p>The page reads selected files locally. It has no upload code, AI calls, analytics or browser storage. A web host can log requests to load the page. Use trusted local copies for private material.</p>
-<p>Review up to 500 files, 32 MiB each before and after decompression. One gzip layer is supported on current browsers. Work history CSV uses a specific 15-column header and has a 4 MiB limit. Scripts, ZIP and SQLite files are inventoried only. The parser checks UTF-8 JSON and JSONL up to 2 MiB per record, 100,000 records and 200,000 lines per file.</p>
+<p>Review up to 500 files. One gzip layer is supported on current browsers. Work history CSV uses a specific 15-column header. Scripts, ZIP and SQLite files are inventoried only. Limits up to 32 MiB keep the phone safeguards of 4 MiB per work history CSV, 100,000 JSON records and 200,000 lines per file. Higher limits enable large-file review. Partial scans are marked.</p>
 <p>Counts include repeated records and duplicate files. The reviewer looks for JSON-RPC 2.0 at the root and in five common wrappers. Other formats may be missed. An empty count cannot rule out activity.</p>
 <p>File names and fingerprints can be sensitive. Clear removes both tabs’ results. Your browser, clipboard and operating system may retain their own history.</p>
 </details>

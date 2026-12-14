@@ -1,4 +1,4 @@
-// In-memory review of user-selected copies. All output strings are fixed labels or digests.
+// Bounded local review of user-selected copies. All output strings are fixed labels or digests.
 (() => {
   'use strict';
   const MiB = 1024 * 1024;
@@ -45,133 +45,97 @@
     check(signal);
   }
 
-  async function read(file, signal) {
-    check(signal);
-    if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > maxFile) {
-      throw new RangeError('Select a file of up to 32 MiB.');
-    }
-    // Prefer FileReader for its active abort support on Android.
-    let data;
-    if (typeof FileReader !== 'undefined') {
-      const reader = new FileReader();
-      const stop = () => reader.abort();
-      try {
-        if (signal) signal.addEventListener('abort', stop, {once: true});
-        data = await new Promise((resolve, reject) => {
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(new Error('File read failed.'));
-          reader.onabort = () => reject(new DOMException('Review interrupted.', 'AbortError'));
-          reader.readAsArrayBuffer(file);
-        });
-      } finally {
-        if (signal) signal.removeEventListener('abort', stop);
-      }
-    } else {
-      data = await file.arrayBuffer();
-    }
-    check(signal);
-    if (data.byteLength !== file.size) throw new Error('The file size changed.');
-    return new Uint8Array(data);
-  }
+  /*FILE_IO*/
 
-  // FIPS 180-4 SHA-256 for file viewers where Web Crypto is unavailable.
-  // Process full blocks in place. Only the padded tail needs a copy.
-  const K = new Uint32Array([
-    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
-  ]);
-  const rot = (x, n) => (x >>> n) | (x << (32 - n));
-  async function localDigest(bytes, signal) {
-    const hash = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
-      0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
-    const words = new Uint32Array(64);
-    const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const end = bytes.length - bytes.length % 64;
-    const tail = new Uint8Array(bytes.length % 64 < 56 ? 64 : 128);
-    tail.set(bytes.subarray(end));
-    tail[bytes.length - end] = 128;
-    const padding = new DataView(tail.buffer);
-    padding.setUint32(tail.length - 8, Math.floor(bytes.length / 0x20000000));
-    padding.setUint32(tail.length - 4, bytes.length * 8);
-    for (let offset = 0; offset < end + tail.length; offset += 64) {
-      if (offset && offset % (MiB / 2) === 0) await pause(signal);
-      const block = offset < end ? data : padding;
-      const start = offset < end ? offset : offset - end;
-      let a=hash[0], b=hash[1], c=hash[2], d=hash[3], e=hash[4], f=hash[5], g=hash[6], h=hash[7];
-      for (let i = 0; i < 64; i++) {
-        if (i < 16) words[i] = block.getUint32(start + 4*i);
-        else {
-          const u = words[i-15], v = words[i-2];
-          words[i] = words[i-16] + (rot(u,7)^rot(u,18)^(u>>>3)) + words[i-7] + (rot(v,17)^rot(v,19)^(v>>>10));
-        }
-        const t = h + (rot(e,6)^rot(e,11)^rot(e,25)) + ((e&f)^(~e&g)) + K[i] + words[i];
-        const q = (rot(a,2)^rot(a,13)^rot(a,22)) + ((a&b)^(a&c)^(b&c));
-        h=g; g=f; f=e; e=(d+t)|0; d=c; c=b; b=a; a=(t+q)|0;
-      }
-      hash[0]+=a; hash[1]+=b; hash[2]+=c; hash[3]+=d;
-      hash[4]+=e; hash[5]+=f; hash[6]+=g; hash[7]+=h;
-    }
-    return Array.from(hash, x => x.toString(16).padStart(8, '0')).join('');
-  }
-  async function digest(bytes, signal) {
-    check(signal);
-    let result;
-    try {
-      const buffer = await crypto.subtle.digest('SHA-256', bytes);
-      result = Array.from(new Uint8Array(buffer), n => n.toString(16).padStart(2, '0')).join('');
-    } catch {
-      check(signal);
-      result = await localDigest(bytes, signal);
-    }
-    check(signal);
-    return result;
-  }
+  const chunkSize = MiB / 2;
+  class ExpandedLimit extends Error {}
 
-  // Short input chunks limit how much output a decompressor can queue in one step.
-  async function expand(bytes, signal) {
-    let offset = 0;
+  async function* sourceBytes(file, gzip, budget, signal, progress) {
+    if (!gzip) {
+      let done = 0;
+      progress(done, file.size, 'Parsing');
+      for await (const block of fileChunks(file, signal, chunkSize)) {
+        check(signal);
+        yield block;
+        done += block.length;
+        progress(done, file.size, 'Parsing');
+      }
+      return;
+    }
+    // Feed small slices to limit how much a highly compressible input can queue
+    // in a single native decompression call. Keep the underlying file I/O batched.
+    const input = fileChunks(file, signal, chunkSize);
+    let current, offset = 0, done = 0;
+    progress(0, file.size, 'Inflating');
     const stream = new ReadableStream({
-      pull(controller) {
-        if (offset === bytes.length) return controller.close();
-        const next = Math.min(offset + 8192, bytes.length);
-        controller.enqueue(bytes.subarray(offset, next));
-        offset = next;
+      async pull(controller) {
+        check(signal);
+        if (!current || offset === current.length) {
+          const next = await input.next();
+          if (next.done) return controller.close();
+          current = next.value;
+          offset = 0;
+        }
+        const part = current.subarray(offset, offset + 8192);
+        offset += part.length;
+        done += part.length;
+        if (offset === current.length) progress(done, file.size, 'Inflating');
+        check(signal);
+        controller.enqueue(part);
       }
     });
     const reader = stream.pipeThrough(new DecompressionStream('gzip')).getReader();
-    let data = new Uint8Array(65536), size = 0, lastYield = 0;
+    let expanded = 0, lastYield = 0;
     try {
       while (true) {
         check(signal);
-        const {value, done} = await reader.read();
-        if (done) break;
-        const next = size + value.length;
-        if (next > maxFile) throw new RangeError();
-        if (next > data.length) {
-          const larger = new Uint8Array(Math.min(maxFile, Math.max(2 * data.length, next)));
-          larger.set(data);
-          data = larger;
-        }
-        data.set(value, size);
-        size = next;
-        if (size - lastYield >= MiB) {
+        const next = await reader.read();
+        if (next.done) break;
+        expanded += next.value.length;
+        if (expanded > budget) throw new ExpandedLimit();
+        yield next.value;
+        if (expanded - lastYield >= 4 * MiB) {
           await pause(signal);
-          lastYield = size;
+          lastYield = expanded;
         }
       }
-      return data.subarray(0, size);
     } finally {
-      try { await reader.cancel(); } catch { /* A damaged stream can already be closed. */ }
+      try { await reader.cancel(); } catch { /* The stream may already have failed. */ }
+      await input.return();
     }
   }
 
-  async function parse(bytes, result, signal, onRecord) {
+  // Keep at most a bounded prefix plus one input chunk. For small files, parsing
+  // the whole JSON document also supports pretty-printed arrays and objects.
+  async function readAhead(stream, limit) {
+    const parts = [];
+    let size = 0, complete = false;
+    while (size <= limit) {
+      const next = await stream.next();
+      if (next.done) { complete = true; break; }
+      size += next.value.length;
+      parts.push(next.value);
+    }
+    if (parts.length === 1) return {bytes:parts[0], complete};
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const part of parts) {
+      bytes.set(part, offset);
+      offset += part.length;
+    }
+    return {bytes, complete};
+  }
+  // The caller owns stream cleanup, including draining gzip to verify its trailer.
+  async function* replay(bytes, stream) {
+    if (bytes.length) yield bytes;
+    while (true) {
+      const next = await stream.next();
+      if (next.done) return;
+      yield next.value;
+    }
+  }
+
+  async function parse(head, stream, result, signal, onRecord, large) {
     const decoder = new TextDecoder('utf-8', {fatal:true});
     const {counts, pos} = result;
     function mark(category, position) {
@@ -184,55 +148,69 @@
         check(signal);
       }
     }
+    function lineRecord(bytes, line) {
+      if (!bytes) { mark(12, line); return true; }
+      let obj;
+      try {
+        const text = decoder.decode(bytes);
+        if (!text.trim()) return false;
+        obj = JSON.parse(text);
+      } catch {
+        mark(12, line);
+        return true;
+      }
+      mark(classify(obj), line);
+      return true;
+    }
     let stopped = false, whole;
-    // A single valid JSON value can never be undefined.
-    if (bytes.length <= maxRecord) {
-      try { whole = JSON.parse(decoder.decode(bytes)); } catch { /* Try separate lines. */ }
+    if (head.complete) {
+      try { whole = JSON.parse(decoder.decode(head.bytes)); } catch { /* Try separate lines. */ }
     }
     if (whole !== undefined) {
       const items = Array.isArray(whole) ? whole : [whole];
       result.kind = 'item';
-      stopped = items.length > maxRecords;
-      for (let i = 0; i < Math.min(items.length, maxRecords); i++) {
+      stopped = !large && items.length > maxRecords;
+      for (let i = 0; i < (stopped ? maxRecords : items.length); i++) {
         if (i && i % 2000 === 0) await pause(signal);
         mark(classify(items[i]), i+1);
       }
     } else {
-      // Only decode one bounded line at a time, including for non-ASCII logs.
       result.kind = 'line';
-      let line = 0, records = 0, lastYield = 0;
-      for (let start = 0; start < bytes.length;) {
-        if (line === maxLines) { stopped = true; break; }
-        if ((line && line % 1000 === 0) || start - lastYield > MiB) {
-          await pause(signal);
-          lastYield = start;
+      // Split bytes before decoding so a UTF-8 codepoint can cross any input
+      // boundary. Oversized lines are discarded up to their next LF.
+      let line = 0, records = 0, pending, length = 0, lastYield = performance.now();
+      outer: for await (const block of replay(head.bytes, stream)) {
+        check(signal);
+        for (let start = 0; start < block.length;) {
+          if (!large && (line >= maxLines || records >= maxRecords)) { stopped = true; break outer; }
+          if (line && line % 1000 === 0 && (line === 1000 || performance.now() - lastYield > 16)) {
+            await pause(signal);
+            lastYield = performance.now();
+          }
+          const end = block.indexOf(10, start);
+          const span = block.subarray(start, end < 0 ? block.length : end);
+          let bytes = span;
+          if (length + span.length > maxRecord) bytes = null;
+          else if (length || end < 0) {
+            if (!pending) pending = new Uint8Array(maxRecord);
+            pending.set(span, length);
+            bytes = pending.subarray(0, length + span.length);
+          }
+          if (end < 0) { length += span.length; break; }
+          length = 0;
+          if (lineRecord(bytes, ++line)) records++;
+          start = end + 1;
         }
-        let end = bytes.indexOf(10, start);
-        if (end < 0) end = bytes.length;
-        const chunk = bytes.subarray(start, end);
-        start = end + 1;
-        line++;
-        let text;
-        if (chunk.length <= maxRecord) {
-          try { text = decoder.decode(chunk); } catch { /* Record a malformed line below. */ }
-          if (text !== undefined && !text.trim()) continue;
-        }
-        if (records === maxRecords) { stopped = true; break; }
-        records++;
-        if (text === undefined) { mark(12, line); continue; }
-        let value;
-        try { value = JSON.parse(text); }
-        catch { mark(12, line); continue; }
-        mark(classify(value), line);
       }
+      if (!stopped && length) lineRecord(length > maxRecord ? null : pending.subarray(0, length), ++line);
     }
     const hasRecords = counts.slice(0, 12).some(Boolean);
     if (!hasRecords && whole === undefined) {
       result.status = 'skipped';
-      result.note = stopped ? 'No readable records before the scan limit.' : 'No readable JSON records within limits.';
+      result.note = stopped ? 'No readable records before the scan limit. Choose a limit above 32 MiB and retry.' : 'No readable JSON records within limits.';
     } else if (stopped || counts[12]) {
       result.status = 'partial';
-      result.note = stopped ? 'Reached the record or line limit.' : 'Some lines exceeded 2 MiB or could not be decoded as JSON.';
+      result.note = stopped ? 'Reached the record or line limit. Choose a limit above 32 MiB and retry.' : 'Some lines exceeded 2 MiB or could not be decoded as JSON.';
     } else {
       result.status = 'parsed';
       if (!hasRecords) result.note = 'Empty JSON array.';
@@ -336,6 +314,8 @@
     return header ? summary : null;
   }
 
+  /*LARGE_HISTORY*/
+
   function scriptLabel(name) {
     if (/\.(?:sh|bash|zsh|ksh|fish)$/.test(name)) return 'Shell script';
     if (/\.pyw?$/.test(name)) return 'Python script';
@@ -344,7 +324,7 @@
     return '';
   }
   const compressed = bytes => bytes[0] === 31 && bytes[1] === 139;
-  async function scan(file, signal, onRecord) {
+  async function scan(file, signal, onRecord, options = {}) {
     check(signal);
     const name = String(file.name || '').toLowerCase();
     const base = name.replace(/(?:\.(?:bak|gz|old|orig|[0-9]+))+$/, '');
@@ -362,57 +342,97 @@
       result.note = note;
       return result;
     }
-    if (file.size > maxFile) return finish('skipped', script || 'Large file', 'File exceeds 32 MiB.');
-    let bytes;
+    const {limitMiB = 32, onProgress} = options;
+    if (!Number.isInteger(limitMiB) || limitMiB < 1 || limitMiB > 1048576) {
+      return finish('skipped', 'Unknown', 'Choose a whole number from 1 to 1,048,576 MiB.');
+    }
+    const budget = limitMiB * MiB, large = budget > maxFile;
+    if (file.size > budget) return finish('skipped', script || 'Large file', 'File exceeds the selected limit.');
+    const progress = (done, total, phase) => {
+      if (onProgress) onProgress(done, total, phase);
+      check(signal);
+    };
+    let raw;
     try {
-      bytes = await read(file, signal);
-      result.hash = await digest(bytes, signal);
+      raw = await fingerprint(file, signal, progress);
+      result.hash = raw.hash;
     } catch {
       return finish('skipped', script || 'Unknown', 'Read failed. Try a local copy.');
     }
-    result.gzip = compressed(bytes);
+    result.gzip = compressed(raw.prefix);
     if (script) return finish('inventory', script, 'Script extension. Inventory only.');
-    if (result.gzip) {
-      if (typeof DecompressionStream === 'undefined' || typeof ReadableStream === 'undefined') {
-        return finish('skipped', 'Gzip', 'Gzip support unavailable in this browser.');
+    if (result.gzip && (typeof DecompressionStream === 'undefined' || typeof ReadableStream === 'undefined')) {
+      return finish('skipped', 'Gzip', 'Gzip support unavailable in this browser.');
+    }
+
+    const stream = sourceBytes(file, result.gzip, budget, signal, progress);
+    async function inspect() {
+      // Raw files can reuse the fingerprint prefix for format detection.
+      // Inspect only a bounded prefix of the decompressed bytes for gzip.
+      const first = result.gzip ? (await readAhead(stream, 4095)).bytes : raw.prefix;
+      if (!first.length) return finish('inventory', 'Empty', 'No records to inspect.');
+      if (result.gzip && compressed(first)) return finish('skipped', 'Gzip', 'Nested compression. Only one layer is supported.');
+      const prefix = new TextDecoder().decode(first.subarray(0,4096));
+      if (prefix.startsWith('SQLite format 3\x00')) {
+        return finish('inventory', 'SQLite', 'SQLite header. No database queries performed.');
       }
-      try { bytes = await expand(bytes, signal); }
-      catch (err) {
-        return finish('skipped', 'Gzip', err instanceof RangeError ? 'Expanded data exceeds 32 MiB.' : 'Damaged or unsupported gzip stream.');
+      if (prefix.startsWith('PK\x03\x04') || prefix.startsWith('PK\x05\x06')) {
+        return finish('inventory', 'ZIP', 'ZIP header. Archive contents were not read.');
       }
-      if (compressed(bytes)) return finish('skipped', 'Gzip', 'Nested compression. Only one layer is supported.');
-    }
-    if (!bytes.length) return finish('inventory', 'Empty', 'No records to inspect.');
-    const prefix = new TextDecoder().decode(bytes.subarray(0,4096));
-    if (prefix.startsWith('SQLite format 3\x00')) {
-      return finish('inventory', 'SQLite', 'SQLite header. No database queries performed.');
-    }
-    if (prefix.startsWith('PK\x03\x04') || prefix.startsWith('PK\x05\x06')) {
-      return finish('inventory', 'ZIP', 'ZIP header. Archive contents were not read.');
-    }
-    if (prefix.startsWith('#!')) {
-      result.script = true;
-      return finish('inventory', 'Script', 'Interpreter line detected. Inventory only.');
-    }
-    if (base.endsWith('.csv') || /^"?ID"?,"?State"?,"?StartTime"?,/.test(prefix.trimStart())) {
-      if (bytes.length > 4 * MiB) return finish('skipped', 'CSV', 'CSV exceeds the 4 MiB history limit.');
-      let text;
-      try { text = new TextDecoder('utf-8', {fatal:true}).decode(bytes); }
-      catch { return finish('inventory', 'CSV', 'Unsupported encoding. History CSV requires UTF-8.'); }
-      const history = await historySummary(text, signal);
-      if (!history) return finish('inventory', 'CSV', 'No recognized work history header.');
-      result.history = history;
-      return finish(history.malformed ? 'partial' : 'parsed', 'Work history CSV',
-        history.malformed ? 'Malformed rows excluded. Counts use unique records.' : 'Counts use unique records.');
-    }
-    if (!declared && !/^[{\[]/.test(prefix.trimStart())) {
-      if (!result.gzip && /\.(?:gz|jsongz|jsonlgz)$/.test(name)) {
-        return finish('skipped', 'Unknown', 'No gzip header or JSON prefix.');
+      if (prefix.startsWith('#!')) {
+        result.script = true;
+        return finish('inventory', 'Script', 'Interpreter line detected. Inventory only.');
       }
-      return finish('inventory', backup ? 'Backup' : 'Other', 'No JSON prefix detected.');
+      const chunks = result.gzip ? replay(first, stream) : stream;
+      if (base.endsWith('.csv') || /^"?ID"?,"?State"?,"?StartTime"?,/.test(prefix.trimStart())) {
+        const head = await readAhead(chunks, 4 * MiB);
+        let history, partial = false;
+        if (!head.complete) {
+          if (!large) return finish('skipped', 'CSV', 'This CSV exceeds 4 MiB. Choose a limit above 32 MiB to read larger work histories.');
+          const report = await historySummaryStream(replay(head.bytes, chunks), signal);
+          if (report) ({history, partial} = report);
+        } else {
+          let text;
+          try { text = new TextDecoder('utf-8', {fatal:true}).decode(head.bytes); }
+          catch { return finish('inventory', 'CSV', 'Unsupported encoding. History CSV requires UTF-8.'); }
+          history = await historySummary(text, signal);
+        }
+        if (!history) return finish('inventory', 'CSV', 'No recognized work history header.');
+        result.history = history;
+        return finish(partial || history.malformed ? 'partial' : 'parsed', 'Work history CSV',
+          partial ? 'Partial history. Some records were excluded.' :
+          history.malformed ? 'Malformed rows excluded. Counts use unique records.' : 'Counts use unique records.');
+      }
+      if (!declared && !/^[{\[]/.test(prefix.trimStart())) {
+        if (!result.gzip && /\.(?:gz|jsongz|jsonlgz)$/.test(name)) {
+          return finish('skipped', 'Unknown', 'No gzip header or JSON prefix.');
+        }
+        return finish('inventory', backup ? 'Backup' : 'Other', 'No JSON prefix detected.');
+      }
+      const head = await readAhead(chunks, maxRecord);
+      const format = await parse(head, chunks, result, signal, onRecord, large);
+      return finish(result.status, format, result.note);
     }
-    const format = await parse(bytes, result, signal, onRecord);
-    return finish(result.status, format, result.note);
+    try {
+      const output = await inspect();
+      if (result.gzip && output.status !== 'skipped') {
+        // Even an inventory-only signature must pass the expanded cap and gzip CRC.
+        for await (const unused of stream) check(signal);
+      }
+      return output;
+    } catch (err) {
+      // Outcomes observed before a late read or Gzip trailer failure are provisional.
+      // Record consumers should discard their temporary index on a skipped scan.
+      check(signal);
+      result.counts.fill(0);
+      result.pos = labels.map(() => []);
+      delete result.history;
+      if (err instanceof ExpandedLimit) return finish('skipped', 'Gzip', 'Expanded data exceeds the selected limit.');
+      return result.gzip ? finish('skipped', 'Gzip', 'Damaged or unsupported gzip stream.') :
+        finish('skipped', 'Unknown', 'Read failed. Try a local copy.');
+    } finally {
+      await stream.return();
+    }
   }
-  window.ReviewEngine = Object.freeze({scan, digest, read, labels});
+  window.ReviewEngine = Object.freeze({scan, digest, read, labels, fingerprint, compareFiles});
 })();

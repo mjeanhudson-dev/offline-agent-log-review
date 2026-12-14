@@ -23,6 +23,9 @@ EXTRAS = (
     ".nojekyll", "llms.txt", "src/app.js", "src/engine.js", "src/styles.css", "src/template.html",
     "scripts/build.py", "scripts/test_package.py", "tests/engine.test.cjs",
     "tests/mobile.py", "docs/android.md",
+    "src/large-history.js", "src/file-io.js", "tests/large-scan.test.cjs",
+    "tests/large-history.test.cjs", "tests/file-io.test.cjs", "tests/large-mobile.py",
+    "tests/load-engine.cjs",
 )
 
 

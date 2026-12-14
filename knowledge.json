@@ -23,7 +23,7 @@
       "id": "K04",
       "topic": "Work history",
       "kind": "CSV analysis method",
-      "content": "For repeated CSV exports, handle repeated byte order marks and headers, use a real CSV parser, and retain source line numbers locally. Count raw rows, exact duplicates and distinct records separately. Retain an unmodified copy. Check durations against start and end times and state time-zone assumptions. A category name or status label alone cannot demonstrate what content was accessed, sent or authorized. The unified page parses the 15-column CSV format documented in the Android guide. It never queries a database."
+      "content": "For repeated CSV exports, handle repeated byte order marks and headers, use a real CSV parser, and retain source line numbers locally. Count raw rows, exact duplicates and distinct records separately. Retain an unmodified copy. Check durations against start and end times and state time-zone assumptions. A category name or status label alone cannot demonstrate what content was accessed, sent or authorized. The unified page parses the 15-column CSV format documented in the Android guide. A setting over 32 MiB enables streaming of work history files above 4 MiB. The reviewer marks a result partial if any records are excluded by the CSV limits in the guide. It never queries a database."
     },
     {
       "id": "K05",
@@ -35,7 +35,7 @@
       "id": "K06",
       "topic": "Coverage",
       "kind": "Implementation limits",
-      "content": "The reviewer checks the root message or the first matching object within one common wrapper. It counts familiar JSON-RPC 2.0 methods and summaries of other records. Unsupported transports, deeper nesting and unusual log structures can be missed. Whole JSON is limited to 2 MiB. In the unified page, a JSONL record is limited to 2 MiB of encoded bytes. JSONL is capped at 100,000 records or 200,000 lines per file. The original folder reviewer checks the line length after decoding. A browser may lack directory selection, native SHA-256 or gzip support. Output includes duplicate files and repeated messages. Zero matches cannot establish absence of activity."
+      "content": "The reviewer checks the root message or the first matching object within one common wrapper. It counts familiar JSON-RPC 2.0 methods and summaries of other records. Unsupported transports, deeper nesting and unusual log structures can be missed. The unified page accepts up to 500 selected files. Its per-file limit applies to input bytes and to one expanded gzip layer. Choose a whole number of MiB from 1 through 1,048,576 (1 TiB). This ceiling is a setting, and actual capacity depends on the browser and device. The SHA-256 covers the original bytes. Whole JSON documents and individual JSONL records remain limited to 2 MiB each. Settings up to 32 MiB cap JSONL at 100,000 records or 200,000 lines per file and work history CSV at 4 MiB. Higher settings remove the JSONL count caps and enable larger CSV review. The original folder reviewer checks the line length after decoding. A browser may lack directory selection, native SHA-256 or gzip support. Output includes duplicate files and repeated messages. Zero matches cannot establish absence of activity."
     },
     {
       "id": "F01",

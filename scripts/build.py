@@ -15,6 +15,9 @@ def csp(data):
 def build():
     css = read("styles.css")
     js = read("engine.js") + "\n" + read("app.js")
+    for token, name in [("/*FILE_IO*/", "file-io.js"), ("/*LARGE_HISTORY*/", "large-history.js")]:
+        assert js.count(token) == 1
+        js = js.replace(token, read(name))
     sample = (ROOT / "example.jsonl").read_text(encoding="utf-8")
     js = js.replace("/*FIXTURE*/", json.dumps(sample).replace("<", r"\u003c"))
     if "</script" in js.lower() or "</style" in css.lower():

@@ -24,7 +24,10 @@
     add(item, 'span', label);
     add(item, 'b', String(value));
   }
+  const MiB=1024*1024;
   function size(n) {
+    if(n>=1024*1024*MiB)return (n/(1024*1024*MiB)).toFixed(2)+' TiB';
+    if(n>=1024*MiB)return (n/(1024*MiB)).toFixed(2)+' GiB';
     if (n < 1024) return n + ' B';
     if (n < 1048576) return (n/1024).toFixed(1) + ' KiB';
     return (n/1048576).toFixed(1) + ' MiB';
@@ -66,15 +69,61 @@
     const code = add(parent, 'code', hash);
     action(parent,'Copy SHA-256',() => copy(hash, code));
   }
-  function setBusy(value) {
-    for (const id of ['files','folder','demo','export','first','second','tab-review','tab-compare','more','filter']) $(id).disabled=value;
-    for (const el of document.querySelectorAll('.index-action')) el.disabled=value;
-    $('clear').hidden = !value && !entries.length && !slots.some(Boolean) && !$('expected').value;
+  function limitMiB() {
+    const option=$('file-limit').value;
+    const value=option==='custom'?$('custom-limit').valueAsNumber:Number(option);
+    return Number.isInteger(value) && value>=1 && value<=1048576 ? value : 0;
   }
+  function limitLabel(n) {
+    if(n===1048576)return '1 TiB';
+    return n>=1024 && n%1024===0 ? n/1024+' GiB' : n+' MiB';
+  }
+  function sizeAdvice(bytes) {
+    const needed=Math.ceil(bytes/MiB);
+    if(needed>1048576)return 'This file exceeds the maximum of 1 TiB.';
+    return 'For this file, choose Custom size and enter at least '+needed+' MiB.';
+  }
+  function setBusy(value) {
+    for(const id of ['file-limit','custom-limit','export','tab-review','tab-compare','more','filter'])$(id).disabled=value;
+    for(const id of ['files','folder','demo','first','second'])$(id).disabled=value||!limitMiB();
+    for(const el of document.querySelectorAll('.index-action'))el.disabled=value;
+    if($('retry'))$('retry').disabled=value||!limitMiB();
+    $('clear').hidden = !value && !entries.length && !slots.some(Boolean) && !$('expected').value &&
+       !$('info0').childNodes.length && !$('info1').childNodes.length;
+  }
+  function updateLimit(){
+    const custom=$('file-limit').value==='custom';
+    $('custom-row').hidden=!custom;
+    const limit=limitMiB();
+    const hint=$('limit-help');
+    hint.hidden=!custom && limit===32;
+    hint.classList.toggle('error',!limit);
+    hint.textContent=!limit?'Enter a whole number from 1 to 1,048,576 MiB.':
+      (custom?limitLabel(limit)+' per file. ':'')+
+      (limit>32?'Large files are read in chunks. The limit also applies after gzip expansion.':'This limit applies to each file and its expanded size.');
+    setBusy(!!work);
+  }
+  $('file-limit').onchange=updateLimit;
+  $('custom-limit').oninput=updateLimit;
   function start() {
     work = new AbortController();
     setBusy(true);
+    $('progress-text').textContent='Starting…';
+    $('progress').value=0;
+    $('progress-box').hidden=false;
     return work.signal;
+  }
+  function progressFor(signal, label) {
+    let last=0;
+    return (done,total,phase)=>{
+      if(signal.aborted)return;
+      const now=performance.now();
+      if(done && done!==total && now-last<90)return;
+      last=now;
+      const percent=total?Math.min(done/total,1):1;
+      $('progress').value=percent;
+      $('progress-text').textContent=label+' · '+phase+' '+Math.floor(percent*100)+'%';
+    };
   }
   function finish(signal) {
     if (work && work.signal === signal) {
@@ -153,37 +202,70 @@
     const cov=$('coverage');
     cov.textContent='';
     if(s.partial||s.skipped)add(cov,'div',s.partial+' partial · '+s.skipped+' skipped. Expand each file for details.','alert');
+    if(s.partial||s.skipped){
+      const retry=action(cov,'Retry partial or skipped files',()=>{
+        const targets=entries.filter(r=>['skipped','partial'].includes(r.status));
+        review(targets.map(r=>r.file),false,targets);
+      });
+      retry.id='retry';
+      add(cov,'small','If a file was too large, raise the limit above and retry. This replaces its previous result.');
+    }
     if(s.duplicates_included)add(cov,'small','Duplicate copies count toward totals.');
     if(demo)add(cov,'small','This example has four protocol messages and one ordinary JSON record. Choose your own files to replace it.');
     else if(s.rpc_records) add(cov,'small','RPC records are messages between programs. Their presence alone does not confirm execution.');
     $('json').value=JSON.stringify(s,null,2);
     renderList();
   }
-  async function lineIndex(r,holder,button) {
-    if(work)return;
-    const signal=start();
-    button.textContent='Preparing index…';
-    const rows=['position,unit,category,recognized_method'];
-    try{
-      const again=await engine.scan(r.file,signal,(position,index,method)=>{
-        rows.push([position,r.kind,engine.labels[index],method].join(','));
-      });
-      if(signal.aborted)return;
-      if(!r.hash || again.hash!==r.hash || again.status!==r.status || rows.length!==1+r.counts.reduce((a,b)=>a+b,0)){
-        throw new Error('Changed or incomplete');
+  const partSize=100000;
+  function indexControl(r,container){
+    const records=r.counts.reduce((a,b)=>a+b,0);
+    const pages=Math.ceil(records/partSize);
+    const header=add(container,'div');
+    let part;
+    if(pages>1){
+      add(header,'small','Index downloads are split into parts of up to 100,000 records. Each part rechecks the entire file.');
+      const label=add(header,'label','Part','index-part');
+      part=add(label,'input');part.type='number';part.min=1;part.max=pages;part.value=1;part.required=true;
+      add(label,'span','of '+pages.toLocaleString());
+    }
+    const btn=action(header,'Prepare record index',async()=>{
+      if(work || (part&&!part.reportValidity()))return;
+      const page=part?Number(part.value):1;
+      const offset=(page-1)*partSize;
+      const signal=start();
+      btn.textContent='Preparing index…';
+      if(part)part.disabled=true;
+      output.textContent='';
+      let n=0;
+      const rows=['position,unit,category,recognized_method'];
+      try{
+        const again=await engine.scan(r.file,signal,(position,index,method)=>{
+          if(n>=offset && n<offset+partSize)rows.push([position,r.kind,engine.labels[index],method].join(','));
+          n++;
+        },{limitMiB:r.limitMiB,onProgress:progressFor(signal,'Index')});
+        if(signal.aborted)return;
+        if(!r.hash||again.hash!==r.hash||again.status!==r.status||n!==records)throw new Error('Changed or incomplete');
+        const tag=pages>1?'-part-'+page:'';
+        const content=rows.join('\r\n')+'\r\n';
+        add(output,'small','Records '+(offset+1).toLocaleString()+'–'+(offset+rows.length-1).toLocaleString()+'. Positions and recognized methods only. No payloads.');
+        action(output,'Save record index',()=>save(content,'file-'+r.id+'-records'+tag+'.csv','text/csv;charset=utf-8'));
+        if(pages===1)btn.hidden=true;
+      }catch{
+        if(!signal.aborted)toast('Could not verify this copy. Select it again.');
+      }finally{
+        btn.textContent='Prepare record index';
+        if(part)part.disabled=false;
+        finish(signal);
       }
-      button.remove();
-      add(holder,'small','Local CSV with one line per counted record. Includes position and recognized methods only. No payloads.');
-      action(holder,'Save record index',()=>save(rows.join('\r\n')+'\r\n','file-'+r.id+'-records.csv','text/csv;charset=utf-8'));
-    }catch{
-      if(!signal.aborted){
-        button.textContent='Prepare record index';
-        toast('Could not verify this copy. Select it again.');
-      }
-    }finally{finish(signal)}
+    });
+    const output=add(container,'div');
+    if(part)part.oninput=()=>{output.textContent=''};
+    btn.className='index-action';btn.disabled=!!work;
   }
   function fileDetail(box,r){
-    if(r.note)add(box,'p',r.note,'detail');
+    if(r.file.size>r.limitMiB*MiB)add(box,'p',sizeAdvice(r.file.size),'detail');
+    else if(r.note)add(box,'p',r.note,'detail');
+    add(box,'small','Reviewed with a '+limitLabel(r.limitMiB)+' limit.');
     if(r.duplicate)add(box,'p','Same SHA-256 as file '+r.duplicate+'.','detail');
     if(r.history){
       const h=r.history;
@@ -205,9 +287,7 @@
         metric(box,engine.labels[i],num);
         add(box,'small',(r.kind==='line'?'Line':'Item')+(num>1?'s ':' ')+r.pos[i].join(', ')+(num>r.pos[i].length?' …':''));
       });
-      const area=add(box,'div');
-      const btn=action(area,'Prepare record index',()=>lineIndex(r,area,btn));
-      btn.className='index-action';btn.disabled=!!work;
+      indexControl(r,add(box,'div'));
     }
     if(r.hash){
       add(box,'strong','SHA-256');
@@ -252,36 +332,39 @@
     entries.length=0;seen.clear();demo=false;pageSize=30;
     $('results').textContent='';$('filter').value='all';$('report').open=false;notice();overview();
   }
-  async function review(files,isDemo=false){
-    if(!files.length||work)return;
-    if(files.length+(demo?0:entries.length)>500){
+  async function review(files,isDemo=false,retry=null){
+    const limit=limitMiB();
+    if(!files.length||work||!limit)return;
+    if(!retry && files.length+(demo?0:entries.length)>500){
       notice('Choose a smaller batch. Up to 500 files fit in one session.',true);return;
     }
     if(demo)resetReview();
     demo=isDemo;
     const signal=start();
-    $('progress-box').hidden=false;
-    $('progress').max=files.length;$('progress').value=0;
     $('report').open=false;
     $('total').hidden=$('listing').hidden=true;
     notice();
-    let stopped=false;
+    let completed=0;
     try{
       for(const file of files){
-        notice('Reading '+($('progress').value+1)+' of '+files.length+'…');
-        const r=await engine.scan(file,signal);
+        const label='File '+(completed+1)+' of '+files.length;
+        $('progress-text').textContent=label;
+        const r=await engine.scan(file,signal,null,{limitMiB:limit,onProgress:progressFor(signal,label)});
         if(signal.aborted)break;
-        const id=entries.length+1;
-        const duplicate=r.hash && seen.get(r.hash);
-        if(r.hash&&!duplicate)seen.set(r.hash,id);
-        entries.push({...r,id,file,duplicate});
-        $('progress').value++;
+        const id=retry?retry[completed].id:entries.length+1;
+        entries[id-1]={...r,id,file,limitMiB:limit};
+        completed++;
       }
-    }catch{stopped=true}
-    finally{
+    }catch{
+      if(!signal.aborted)notice('Could not finish this batch. Kept '+completed+' results. Try smaller batches.',true);
+    }finally{
       if(work && signal===work.signal){
-        if(stopped||signal.aborted)notice('Stopped. Kept '+$('progress').value+' of '+files.length+' files from this batch.',true);
-        else notice();
+        if(signal.aborted)notice('Stopped after '+completed+' of '+files.length+' files.',true);
+        seen.clear();
+        for(const r of entries){
+          r.duplicate=r.hash&&seen.get(r.hash);
+          if(r.hash&&!r.duplicate)seen.set(r.hash,r.id);
+        }
         if(demo&&!entries.length)demo=false;
         $('filter').value='all';pageSize=30;overview();finish(signal);
       }
@@ -312,13 +395,13 @@
     }
     review(Array.from(e.dataTransfer.files));
   };
-  function describe(bytes){
+  function describe(bytes,length){
     if(!bytes.length)return 'Empty file. An empty .nomedia marker can be normal.';
     const prefix=Array.from(bytes.subarray(0,16),x=>('0'+x.toString(16)).slice(-2)).join('');
     for(const [signature,format] of [['7f454c46','ELF'],['6465780a','Android DEX'],['504b0304','ZIP'],['1f8b08','Gzip'],['89504e470d0a1a0a','PNG'],['ffd8ff','JPEG'],['255044462d','PDF'],['53514c69746520666f726d6174203300','SQLite 3']]){
       if(prefix.startsWith(signature))return format+' header detected.';
     }
-    if(bytes.length<=4096){
+    if(length<=4096){
       try{
         const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
         if(/^\/(storage|sdcard|mnt)\/[^\r\n\0]+$/.test(text))return 'Looks like an Android folder path. The path stays hidden.';
@@ -340,22 +423,17 @@
     el.classList.toggle('diff',Boolean(slots[0] && expected && slots[0].hash!==expected));
     if(!work)setBusy(false);
   }
-  function showComparison(){
-    const [a,b]=slots, area=$('verdict');
-    area.hidden=!a||!b;
+  function showComparison(comparison){
+    const area=$('verdict');
+    area.hidden=!comparison;
     area.textContent='';
-    if(a&&b){
-      const shorter=Math.min(a.bytes.length,b.bytes.length);
-      let first=-1,changes=Math.abs(a.bytes.length-b.bytes.length);
-      for(let i=0;i<shorter;i++){
-        if(a.bytes[i]!==b.bytes[i]){if(first===-1)first=i;changes++}
-      }
+    if(comparison){
+      const {first,changes}=comparison;
       area.classList.toggle('diff',changes!==0);
       if(!changes){
         area.textContent='Identical files';
         add(area,'small','Every byte matches. The SHA-256 fingerprints agree.');
       }else{
-        if(first===-1)first=shorter;
         area.textContent='Different files';
         add(area,'small','First difference at byte '+(first+1).toLocaleString()+' (offset '+first+'). '+(changes===1?'One byte position differs.':changes.toLocaleString()+' byte positions differ, including extra bytes.'));
       }
@@ -366,27 +444,47 @@
     const input=$(id);
     input.onchange=async()=>{
       const file=input.files[0];input.value='';
-      if(!file||work)return;
+      if(!file||work||!limitMiB())return;
       const area=$('info'+i);
-      const signal=start();
+      const letter=i?'B':'A';
       slots[i]=null;area.textContent='';
-      add(area,'small','Reading file…');
+      input.parentElement.querySelector('span').textContent='Choose file '+letter;
       showComparison();
+      if(file.size>limitMiB()*MiB){
+        const retry=file.size<=1048576*MiB?' Then select it again.':'';
+        add(area,'small','Over the '+limitLabel(limitMiB())+' limit. '+sizeAdvice(file.size)+retry,'alert');
+        setBusy(false);
+        return;
+      }
+      const signal=start();
+      add(area,'small','Reading file…');
+      const onProgress=progressFor(signal,'File '+letter);
       try{
-        const bytes=await engine.read(file,signal);
-        const hash=await engine.digest(bytes,signal);
+        const {hash,prefix}=await engine.fingerprint(file,signal,onProgress);
         if(signal.aborted)return;
-        slots[i]={bytes,hash};
+        slots[i]={file,hash};
         area.textContent='';
-        add(area,'small',bytes.length.toLocaleString()+' bytes · SHA-256');
+        add(area,'small',file.size.toLocaleString()+' bytes · SHA-256');
         hashControl(area,hash);
-        add(area,'small',describe(bytes));
-        input.parentElement.querySelector('span').textContent='Replace file '+(i?'B':'A');
+        add(area,'small',describe(prefix,file.size));
+        input.parentElement.querySelector('span').textContent='Replace file '+letter;
+        verify();
+        if(slots[0]&&slots[1]){
+          const [a,b]=slots;
+          const result=await engine.compareFiles(a.file,b.file,signal,progressFor(signal,'A and B'));
+          if(signal.aborted)return;
+          if((result.changes===0)!==(a.hash===b.hash))throw new Error('Changed data');
+          showComparison(result);
+        }
       }catch{
-        if(signal.aborted)return;
-        area.textContent='';
-        add(area,'small',file.size>33554432?'Choose a file up to 32 MiB.':'Read failed. Try a copy in Documents.','alert');
-      }finally{if(!signal.aborted){finish(signal);showComparison()}}
+        if(!signal.aborted)toast('Read failed. Try a fresh copy of each file.');
+      }finally{
+        if(work&&work.signal===signal){
+          if(!slots[i])area.textContent='';
+          if(signal.aborted)toast('Stopped. Choose file '+letter+' again to retry.');
+          finish(signal);
+        }
+      }
     };
   }
   $('expected').oninput=verify;
@@ -409,5 +507,6 @@
   if(!engine || !window.AbortController || !window.FileReader || !window.TextDecoder)return;
   $('offline-link').hidden=location.protocol!=='https:';
   $('disabled').hidden=true;
-  setBusy(false);
+  $('file-limit').value='32';
+  updateLimit();
 })();

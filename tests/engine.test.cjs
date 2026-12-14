@@ -3,30 +3,18 @@
 // Run with Node 20+ from the project root: node --test tests/engine.test.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createHash, webcrypto } = require('node:crypto');
+const { createHash } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { runInNewContext } = require('node:vm');
+const { loadEngine } = require('./load-engine.cjs');
 const { gzipSync } = require('node:zlib');
 
 const root = join(__dirname, '..');
-const source = readFileSync(join(root, 'src', 'engine.js'), 'utf8');
 const fixture = readFileSync(join(root, 'example.jsonl'));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const rpc = method => ({ jsonrpc: '2.0', id: 1, method });
 const file = (data, name = 'log.jsonl') => new File([data], name);
 
-// No DOM, network, plugin registry or module loader is needed by the scanner.
-function loadEngine(overrides = {}) {
-  const scope = {
-    crypto: webcrypto, TextDecoder, TextEncoder, Uint8Array, Uint32Array, DataView,
-    ArrayBuffer, Blob, File, DecompressionStream, DOMException, AbortController,
-    ReadableStream, performance, setTimeout, clearTimeout, ...overrides
-  };
-  scope.window = scope;
-  runInNewContext(source, scope, { filename: 'engine.js' });
-  return scope.ReviewEngine;
-}
 const engine = loadEngine();
 
 test('native and offline SHA-256 match Node at padding and chunk boundaries', async () => {
