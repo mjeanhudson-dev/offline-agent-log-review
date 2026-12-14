@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src STYLE_HASH; script-src SCRIPT_HASH; connect-src 'none'; img-src data:; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#102d31">
+<link rel="icon" href="data:,">
+<title>File Review · Offline log and SHA-256 tools</title>
+<style>STYLE_SOURCE</style>
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 3.5 5v6c0 5.2 3 8.2 8.5 11 5.5-2.8 8.5-5.8 8.5-11V5z"/><path d="m8.5 12 2.5 2.5 5-5"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 12h8M8 16h5"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20"/></symbol>
+<symbol id="i-compare" viewBox="0 0 24 24"><path d="M4 7h16m-5-5 5 5-5 5M20 17H4m5 5-5-5 5-5"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m10 8 6 4-6 4z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></symbol>
+</svg>
+<header><div class="wrap brand">
+<svg role="img" aria-label="Stacked files" class="logo" viewBox="0 0 36 36"><rect x="2" y="8" width="21" height="26" rx="4" fill="#44ba9d"/><path d="M11 2h14l8 8v15a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3" fill="#c6fae3"/><path d="M25 2v8h8" fill="#59c9ab"/><path d="M14 14h12M14 19h8" stroke="#145650" stroke-width="2.5" stroke-linecap="round"/></svg>
+<strong>File Review</strong><span class="local"><svg class="icon"><use href="#i-shield"/></svg>On device</span>
+<button id="clear" hidden><svg class="icon"><use href="#i-trash"/></svg>Clear</button>
+</div></header>
+<main class="wrap">
+<div id="disabled" class="alert">The tools are inactive in this viewer. Open the page in Chrome or Samsung Internet with JavaScript enabled.</div>
+<nav aria-label="Tools">
+<button id="tab-review" aria-pressed="true" aria-controls="review"><svg class="icon"><use href="#i-file"/></svg>Review logs</button>
+<button id="tab-compare" aria-pressed="false" aria-controls="compare"><svg class="icon"><use href="#i-compare"/></svg>Compare files</button>
+</nav>
+<div id="review">
+<section id="drop" class="panel">
+<div id="intro">
+<svg class="art" aria-hidden="true" viewBox="0 0 212 135">
+<ellipse cx="104" cy="121" rx="75" ry="7" fill="#408f82" opacity=".11"/>
+<circle cx="104" cy="65" r="60" fill="#41c9a7" opacity=".09"/>
+<path d="M29 41q0-8 8-8h32l14 12h65q8 0 8 8v59q0 7-7 7H38q-7 0-7-7z" fill="#1a7068" stroke="#153f43" stroke-width="3" stroke-linejoin="round"/>
+<g stroke="#153f43" stroke-width="2.5" stroke-linejoin="round"><rect x="54" y="27" width="64" height="76" rx="5" transform="rotate(-12 54 27)" fill="#ffce7b"/>
+<path d="m79 12 46 4 15 18-7 65-66-6 7-76q.5-6 5-5Z" fill="#f8fffd"/><path d="m125 16-1 16 16 2" fill="#bde9de"/></g>
+<path stroke="#57978e" stroke-width="3.5" stroke-linecap="round" d="m87 30 23 2m-24 8 35 3m-36 7 22 2"/>
+<path d="M25 62q-2-8 6-8h37l12 8h78q8 0 6 8l-8 43q-1 7-9 7H43q-8 0-9-7z" fill="#6bdfbc" stroke="#153f43" stroke-width="3" stroke-linejoin="round"/>
+<path d="M34 62h30m-17 16 21 0m-19 7h11" stroke="#fbfffb" stroke-width="4" stroke-linecap="round"/>
+<path d="m155 92 24 23" stroke="#153f43" stroke-width="14" stroke-linecap="round"/><path d="m161 98 18 17" stroke="#ffbc60" stroke-width="8" stroke-linecap="round"/>
+<circle cx="137" cy="75" r="27" fill="#fff" stroke="#153f43" stroke-width="3.5"/><circle cx="137" cy="75" r="21" fill="#def6ed"/>
+<path d="M125 75h4l4-10 6 20 4-10h6" stroke="#157d70" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M17 32v14m-7-7h14m145-20v18m-9-9h18" stroke="#32b496" stroke-width="3" stroke-linecap="round"/><circle cx="191" cy="64" r="3" fill="#f5a24d"/>
+</svg>
+<h1>Review files locally</h1>
+<p>Find duplicate files, count log entries and check SHA-256. Your files stay on this device.</p>
+</div>
+<div class="actions">
+<label class="btn primary"><svg class="icon"><use href="#i-plus"/></svg><span id="pick-label">Choose files</span><input id="files" type="file" multiple disabled></label>
+<label class="btn" id="folder-box" hidden><svg class="icon"><use href="#i-folder"/></svg>Folder<input id="folder" type="file" multiple webkitdirectory disabled></label>
+</div>
+<small id="limits">JSON, JSONL, GZIP &amp; more · 32 MiB per file</small>
+<div id="progress-box" hidden><progress id="progress" max="1" value="0"></progress><button id="stop">Stop</button></div>
+</section>
+<div id="notice" role="status"></div>
+<button id="demo" class="panel row">
+<svg class="icon"><use href="#i-play"/></svg>
+<span><strong>Try a sample log</strong><small>See results without using your files</small></span>
+<svg class="icon next"><use href="#i-down"/></svg>
+</button>
+<div id="total" class="panel" hidden>
+<div class="row"><h2>Session overview</h2><span id="sample-badge" class="badge" hidden>Sample</span></div>
+<div class="stats" id="stats"></div>
+<div id="breakdown"></div>
+<div id="coverage"></div>
+<details id="report"><summary>Preview summary JSON</summary><textarea id="json" readonly spellcheck="false" aria-label="Summary JSON"></textarea><button id="copy-report">Copy JSON</button></details>
+<button class="btn primary" id="export"><svg class="icon"><use href="#i-download"/></svg>Save summary</button>
+<small>Counts only. No names, hashes or message text.</small>
+</div>
+<div id="listing" hidden>
+<div class="row sort"><h2 id="list-title">Files</h2><select id="filter" aria-label="Filter file results">
+<option value="all">All files</option><option value="rpc">JSON-RPC</option><option value="problem">Partial or skipped</option><option value="dupe">Duplicates</option><option value="gzip">Gzip</option><option value="script">Scripts</option><option value="inventory">Inventory</option></select></div>
+<div id="results"></div>
+<button class="btn" id="more" hidden>Show more</button>
+<p class="detail">A request in a log does not establish that a tool ran. Check independent records for the outcome.</p>
+</div>
+</div>
+<div id="compare" hidden>
+<section class="panel compare">
+<h1>Compare files</h1>
+<p>Choose two copies to check every byte, or verify one file against a SHA-256 fingerprint.</p>
+<div id="verdict" role="status" hidden></div>
+<div class="pair">
+<div class="slot"><label class="btn"><svg class="icon"><use href="#i-file"/></svg><span>Choose file A</span><input type="file" id="first"></label><div id="info0"></div></div>
+<div class="slot"><label class="btn"><svg class="icon"><use href="#i-file"/></svg><span>Choose file B</span><input type="file" id="second"></label><div id="info1"></div></div>
+</div>
+<small>Up to 32 MiB each. Re-select either file to replace it.</small>
+<details id="hash-check"><summary>Check a known SHA-256</summary>
+<label for="expected">Reference hash for file A</label>
+<textarea id="expected" autocapitalize="off" spellcheck="false" autocomplete="off" rows="3" maxlength="192" placeholder="Paste 64 hexadecimal digits"></textarea>
+<button id="sample-hash">Use the 544-byte reference</button>
+<p id="match" role="status"></p>
+</details>
+</section>
+<p class="detail">SHA-256 identifies file contents. A matching hash cannot tell you who created the file or whether it’s safe.</p>
+</div>
+<aside>
+<details id="guide"><summary>Start here · How to read the results</summary>
+<p><strong>1. Try a sample log.</strong> It has five entries. Four are messages between programs (RPC), and one is a plain JSON note. A request means someone asked a program to do something. It cannot tell you whether the action happened.</p>
+<p><strong>2. Select copies of your files.</strong> Tap Choose files to replace the sample. Expand any file row to see its counts. Parsed means the reader understood the format. Partial means records were missed. Inventory means only file information was checked. Skipped means the tool could not finish that file.</p>
+<p><strong>3. Look closer.</strong> Use Prepare record index for a list of positions and message types. The index omits message text. A JSONL line is a line in the log. A JSON item is an entry in an array. Both start at 1.</p>
+<p><strong>4. Compare copies.</strong> A SHA-256 fingerprint is a short code calculated from the file. Files with the same contents produce the same code. For a direct check, select both files in Compare files.</p>
+<p><strong>5. Share only what you choose.</strong> Preview summary JSON to see the exact download. Clear removes results from both tabs. It leaves your original files alone.</p>
+</details>
+<details id="help"><summary>Opening files on Android</summary>
+<p>Open this page in Chrome or Samsung Internet. Tap Choose files, then select local copies in Documents. Folder selection depends on the browser. You can add files in several batches.</p>
+<p>For a hidden .nomedia file, enable hidden files in My Files. Copy the file to Documents and rename only the copy to sample.bin. Avoid saving it in a text editor.</p>
+<p>For offline use, download this page as HTML, then open it in a browser with JavaScript enabled. In-app previews may block file selection. If saving JSON is unavailable, open Preview summary JSON to copy the counts manually.</p>
+<a id="offline-link" href="./index.html" download="file-review.html" hidden>Download the offline HTML</a>
+</details>
+<details><summary>Privacy and coverage</summary>
+<p>The page reads selected files locally. It has no upload code, AI calls, analytics or browser storage. A web host can log requests to load the page. Use trusted local copies for private material.</p>
+<p>Review up to 500 files, 32 MiB each before and after decompression. One gzip layer is supported on current browsers. Work history CSV uses a specific 15-column header and has a 4 MiB limit. Scripts, ZIP and SQLite files are inventoried only. The parser checks UTF-8 JSON and JSONL up to 2 MiB per record, 100,000 records and 200,000 lines per file.</p>
+<p>Counts include repeated records and duplicate files. The reviewer looks for JSON-RPC 2.0 at the root and in five common wrappers. Other formats may be missed. An empty count cannot rule out activity.</p>
+<p>File names and fingerprints can be sensitive. Clear removes both tabs’ results. Your browser, clipboard and operating system may retain their own history.</p>
+</details>
+</aside>
+<footer><svg class="icon"><use href="#i-shield"/></svg>Local processing · No uploads</footer>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>SCRIPT_SOURCE</script>
+</body></html>

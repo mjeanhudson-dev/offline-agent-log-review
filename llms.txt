@@ -1,0 +1,12 @@
+# Offline file and agent log review
+
+> Public documentation, standalone browser implementations and synthetic tests for local, read-only data review. The files selected by a user are outside this collection.
+
+## Start here
+
+- [Knowledge records](https://raw.githubusercontent.com/mjeanhudson-dev/offline-agent-log-review/main/knowledge.json) — structured findings and interpretation limits
+- [Complete handoff](https://raw.githubusercontent.com/mjeanhudson-dev/offline-agent-log-review/main/AI-HANDOFF.md) — Markdown with source code and original tools
+- [Android guide](https://raw.githubusercontent.com/mjeanhudson-dev/offline-agent-log-review/main/docs/android.md) — walkthrough for first-time users
+- [Findings](https://raw.githubusercontent.com/mjeanhudson-dev/offline-agent-log-review/main/FINDINGS.md) — measurements and uncertainties
+- [Synthetic fixture](https://raw.githubusercontent.com/mjeanhudson-dev/offline-agent-log-review/main/example.jsonl) — five test records
+- [SHA-256 manifest](https://raw.githubusercontent.com/mjeanhudson-dev/offline-agent-log-review/main/SHA256SUMS) — file fingerprints for a matching revision

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-Cb5zC7TxgKukzWu9XgGoI6a1/DAzj0FW/VwC85QLwu0='; script-src 'sha256-tiCLiwy6y9679SIVICDFSbkh0qazWTdXWMhzW5bfoog='; connect-src 'none'; img-src data:; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-Cb5zC7TxgKukzWu9XgGoI6a1/DAzj0FW/VwC85QLwu0='; script-src 'sha256-G9N7LgHpUePV9Z44L2ogxQNTbQbYVfYDfsB1e85KIUY='; connect-src 'none'; img-src data:; object-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#102d31">
 <link rel="icon" href="data:,">
@@ -556,13 +556,14 @@ textarea{width:100%;border:1px solid var(--rule);font-size:1rem}
   }
 
   async function historySummary(text, signal) {
-    const seen = new Set();
+    const seen = new Set(), normalized = new Set();
     const summary = {
       rows:0, unique:0, duplicates:0, notCompliant:0, ended:0, notStopped:0, tasks:{}, malformed:0
     };
-    let header = false, row = 0;
+    let header = false, row = 0, prefixedIds = 0, normalizedNotCompliant = 0;
     for (let start = 0; start < text.length;) {
       if (++row % 2000 === 0) await pause(signal);
+      const startOfRow = start;
       const {next, fields, blank} = csvRow(text, start);
       start = next;
       if (blank) continue;
@@ -577,15 +578,28 @@ textarea{width:100%;border:1px solid var(--rule);font-size:1rem}
       }
       summary.rows++;
       // Canonical parse avoids collisions between commas inside and outside quotes.
+      // Keep the original ID for exact comparisons, including embedded CSV export marks.
+      if (text.charCodeAt(startOfRow) === 0xfeff) fields[0] = '\ufeff' + fields[0];
+      if (fields[0].startsWith('\ufeff')) prefixedIds++;
       const key = JSON.stringify(fields);
       if (seen.has(key)) { summary.duplicates++; continue; }
       seen.add(key);
+      const cleanKey=fields[0].startsWith('\ufeff') ? JSON.stringify([fields[0].slice(1),...fields.slice(1)]) : key;
+      if (!normalized.has(cleanKey)) {
+        normalized.add(cleanKey);
+        if (fields[14] === 'Not compliant') normalizedNotCompliant++;
+      }
       summary.unique++;
       if (fields[1] === 'END') summary.ended++;
       if (fields[9] === 'NOT_STOPPED') summary.notStopped++;
       if (fields[14] === 'Not compliant') summary.notCompliant++;
       const task = tasks.has(fields[6]) ? fields[6] : 'Other';
       summary.tasks[task] = (summary.tasks[task] || 0) + 1;
+    }
+    if (prefixedIds) {
+      summary.prefixedIds = prefixedIds;
+      summary.normalizedUnique = normalized.size;
+      summary.normalizedNotCompliant = normalizedNotCompliant;
     }
     return header ? summary : null;
   }
@@ -779,6 +793,8 @@ textarea{width:100%;border:1px solid var(--rule);font-size:1rem}
       session_or_ping:totals[7],other_methods:totals[8],unpaired_results:totals[9],unpaired_errors:totals[10],
       other_json:totals[11],unreadable_lines:totals[12],history_files:histories.length,
       history_unique_per_file:histories.reduce((n,h)=>n+h.unique,0),
+      history_normalized_unique_per_file:histories.reduce((n,h)=>n+(h.normalizedUnique ?? h.unique),0),
+      history_prefixed_ids:histories.reduce((n,h)=>n+(h.prefixedIds||0),0),
       history_duplicate_rows:histories.reduce((n,h)=>n+h.duplicates,0),
       history_malformed_rows:histories.reduce((n,h)=>n+h.malformed,0),
       execution:'unverified'
@@ -811,8 +827,12 @@ textarea{width:100%;border:1px solid var(--rule);font-size:1rem}
       metric(list,'Other JSON records',s.other_json);
     }
     if(s.history_files){
-      metric(list,'Work history jobs (unique per file)',s.history_unique_per_file);
+      metric(list,'Distinct work history rows',s.history_unique_per_file);
       metric(list,'Repeated work history rows',s.history_duplicate_rows);
+      if(s.history_prefixed_ids){
+        metric(list,'Distinct rows ignoring ID markers',s.history_normalized_unique_per_file);
+        add(list,'small','Some IDs begin with an invisible character. Expand the file to compare both counts.');
+      }
     }
     if(s.inventory_only)metric(list,'Inventoried without parsing',s.inventory_only);
     metric(list,'Files with SHA-256',s.fingerprinted);
@@ -853,8 +873,15 @@ textarea{width:100%;border:1px solid var(--rule);font-size:1rem}
     if(r.duplicate)add(box,'p','Same SHA-256 as file '+r.duplicate+'.','detail');
     if(r.history){
       const h=r.history;
-      for (const [text,key] of [['Work history rows','rows'],['Distinct jobs','unique'],['Exact repeats','duplicates'],['Malformed rows','malformed'],['END','ended'],['NOT_STOPPED','notStopped'],['“Not compliant” messages','notCompliant']])metric(box,text,h[key]);
-      add(box,'strong','Tasks');
+      for (const [text,key] of [['Work history rows','rows'],['Distinct rows','unique'],['Exact repeats','duplicates'],['Malformed rows','malformed'],['END','ended'],['NOT_STOPPED','notStopped'],['“Not compliant” messages','notCompliant']])metric(box,text,h[key]);
+      if(h.prefixedIds){
+        add(box,'strong','Check for hidden ID markers');
+        add(box,'small','An extra U+FEFF character can appear when exports are joined. The second count ignores one such character at the start of each ID. The original file stays unchanged.');
+        metric(box,'Rows with an ID marker',h.prefixedIds);
+        metric(box,'Distinct rows ignoring markers',h.normalizedUnique);
+        metric(box,'“Not compliant” ignoring markers',h.normalizedNotCompliant);
+      }
+      add(box,'strong','Tasks by exact row');
       for(const [label,n] of Object.entries(h.tasks))metric(box,label,n);
     }
     if(r.counts.some(Boolean)){
