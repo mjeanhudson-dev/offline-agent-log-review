@@ -1,0 +1,65 @@
+{
+  "schema": "offline-review-knowledge/1",
+  "records": [
+    {
+      "id": "K01",
+      "topic": "Android media markers",
+      "kind": "Platform behavior",
+      "content": "Android uses a file named .nomedia to influence media indexing. The Android Open Source Project implementation can write the parent directory path as UTF-8, or write an empty string when the folder needs scanning. Check a copy against the exact parent path, including capitalization and separators. An equal byte count is only a clue. Device versions and vendors may vary. A marker alone does not identify a writer or establish data loss.\n\n[MediaStore documentation](https://developer.android.com/reference/android/provider/MediaStore#MEDIA_IGNORE_FILENAME) and [AOSP FileUtils.setDirectoryDirty](https://github.com/aosp-mirror/platform_packages_providers_mediaprovider/blob/main/src/com/android/providers/media/util/FileUtils.java#L1751-L1764)"
+    },
+    {
+      "id": "K02",
+      "topic": "File comparison",
+      "kind": "Interpretation rule",
+      "content": "Preserve original bytes. A UTF-8 editor may replace invalid sequences and saving can change the file. SHA-256 and byte comparison measure content equality. They cannot determine origin, intent or safety. Archive encryption says nothing conclusive about the format inside. Short, irregular data and block-aligned lengths alone cannot identify a cipher. Report an unrecognized format as unknown."
+    },
+    {
+      "id": "K03",
+      "topic": "Android clipboard",
+      "kind": "Platform behavior",
+      "content": "Android's reference implementation includes a configurable automatic clearing interval with a one-hour default. Apps and keyboards can have separate behavior. Test with non-sensitive text. A missing clipboard entry cannot demonstrate that the source file changed.\n\n[AOSP ClipboardService](https://github.com/aosp-mirror/platform_frameworks_base/blob/main/services/core/java/com/android/server/clipboard/ClipboardService.java#L118-L133)"
+    },
+    {
+      "id": "K04",
+      "topic": "Work history",
+      "kind": "CSV analysis method",
+      "content": "For repeated CSV exports, handle repeated byte order marks and headers, use a real CSV parser, and retain source line numbers locally. Count raw rows, exact duplicates and distinct records separately. Retain an unmodified copy. Check durations against start and end times and state time-zone assumptions. A category name or status label alone cannot demonstrate what content was accessed, sent or authorized. The included tools do not parse CSV or query databases."
+    },
+    {
+      "id": "K05",
+      "topic": "Agent activity",
+      "kind": "Interpretation rule",
+      "content": "A JSON-RPC request can be an example, a replay or a genuine request. A matching method name is a hint about protocol usage. Check request IDs within their session and verify a corresponding independent event before assigning an outcome. A result can itself indicate an application-level error. The included reviewer counts unpaired messages. Generated prose, model explanations, file extensions and language choices cannot identify an actor or establish compromise.\n\n[JSON-RPC 2.0](https://www.jsonrpc.org/specification) · [Model Context Protocol](https://modelcontextprotocol.io/specification/) · [Agent2Agent protocol](https://a2a-protocol.org/latest/specification/)"
+    },
+    {
+      "id": "K06",
+      "topic": "Coverage",
+      "kind": "Implementation limits",
+      "content": "The reviewer checks the root message or the first matching object within one common wrapper. It counts familiar JSON-RPC 2.0 methods and summaries of other records. Unsupported transports, deeper nesting and unusual log structures can be missed. Whole JSON is limited to 2 MiB. JSONL is capped at 100,000 records or 200,000 lines with up to 2,097,152 characters per line. A browser may lack directory selection, native SHA-256 or gzip support. Output includes duplicate files and repeated messages. Zero matches cannot establish absence of activity."
+    },
+    {
+      "id": "F01",
+      "topic": "Binary sample",
+      "kind": "Prior review with limitations",
+      "content": "| Check | Observation |\n| --- | --- |\n| Length | 544 bytes |\n| CRC32 | A9E4F1F6 |\n| SHA-256 | f87776d664f9b831e08337a29e1919f6c9fe680a6854d50a6ebfbe6216881f87 |\n| Prefix in hex | 7f 45 94 16 d9 8d be 28 7b c4 b7 36 db 76 6a b5 |\n| Observed byte values | 233 of 256 |\n| Empirical Shannon entropy | Approximately 7.653 bits per byte in this short sample |\n| Longest printable ASCII run | Seven bytes |\n| UTF-8 replacement characters in a lossy decode | 229 |\n\nThe ZIP listed a single .nomedia file with matching size and CRC32. Its AES-256 protection applied to the archive entry. The raw file was supplied separately. CRC32 supports a match but has collisions. No decryption of the archive or binary was established.\n\nThe first four bytes differ from ELF magic 7f 45 4c 46. No ordinary DEX, APK/ZIP or SQLite signature was found. Whole-file decoding as gzip, zlib, raw DEFLATE, bzip2 and XZ/LZMA did not succeed. The sample had no repeated three-byte sequences. Its format, purpose and writer remain unknown. None of these checks establishes safety or maliciousness."
+    },
+    {
+      "id": "F02",
+      "topic": "Smaller Android markers",
+      "kind": "Prior review with limitations",
+      "content": "One displayed WhatsApp media subdirectory path ending in “WhatsApp Bug Report Attachments” measures 93 UTF-8 bytes, consistent with an observed length. Example parent paths for the same app’s sent images and private images measure 82 and 85 bytes. Length matches alone do not identify file contents. Android MediaProvider can write an empty value or the exact parent path to a .nomedia marker. That behavior is a plausible explanation for some smaller markers. It does not explain the binary above. The displayed file sizes together amount to roughly 2 KB of content, insufficient on their own to explain large changes in free space."
+    },
+    {
+      "id": "F03",
+      "topic": "Work history",
+      "kind": "Prior review with limitations",
+      "content": "Three overlapping CSV sections contained 797, 751 and 751 records. The last two matched and the first shared 623 records with each. Deduplication by the entire parsed row left 925 distinct jobs from 2,299 appearances. Two trailing lines outside the job table were excluded. Exact duplicates are separate from retries or repeated tasks with distinct timestamps.\n\n| Task | Unique jobs | Message marked “Not compliant” |\n| --- | ---: | ---: |\n| DATA_OBSERVER | 294 | 0 |\n| TASK_RECOVERY | 285 | 284 |\n| REALTIME_DATA_COLLECTOR | 243 | 84 |\n| BATCH_DATA_COLLECTOR | 26 | 25 |\n| BATCH_ANALYSIS | 25 | 24 |\n| REALTIME_ANALYSIS | 19 | 1 |\n| Unknown | 19 | 0 |\n| PDE_MAINTENANCE | 11 | 9 |\n| SEARCH_INDEXING | 2 | 2 |\n| RELATION_ANALYSIS | 1 | 1 |\n| Total | 925 | 430 |\n\nAll 925 jobs showed END and NOT_STOPPED with durations matching the timestamps. The label “Not compliant” has no documented rule in the export. Of the 243 real-time collector entries, 140 said noData, 84 said Not compliant and 19 said success. Those counts measure jobs. They do not count individual records or transmissions. A batch message named 37 categories. The review found metrics without underlying messages, typed text or coordinates. A repeated 99999.0 temperature on 38 jobs looked like an unavailable-value placeholder.\n\nPDE_MAINTENANCE, a release label of 7.3.31.4 and Samsung-specific categories are consistent with Samsung Personal Data Engine. No package ID established that attribution. The latest observed job ended roughly 33 hours before the archive entry’s modification time, assuming the clock offset inferred from the ID timestamps. A screenshot showed a time about ten minutes later than the archive. A modification timestamp cannot establish creation time.\n\nNo reference to the sample name, checksum, digest or observed parent folder linked this work history to the binary. The evidence did not establish an unauthorized runtime, an external actor, data exfiltration or the cause of storage changes. These conclusions are limited to the reviewed material."
+    },
+    {
+      "id": "F04",
+      "topic": "Separate protocol review",
+      "kind": "Prior review with limitations",
+      "content": "The JSON-RPC tools were tested with synthetic records. Counts from those tests are separate from the Android work-history measurements. Keep any future evidence record separate from interpretations, model outputs and test fixtures."
+    }
+  ]
+}

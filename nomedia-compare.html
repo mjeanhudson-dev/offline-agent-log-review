@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>File check · Offline</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 18px 60px;max-width:660px;font:16px/1.5 system-ui,sans-serif;background:#f4f6f6;color:#112d34}
+header{font-weight:700;font-size:.8rem;letter-spacing:.14em;color:#09665f}
+h1{font-size:2rem;line-height:1.1;letter-spacing:-.03em;margin:10px 0}
+h2{font-size:1.1rem;margin:0 0 10px;overflow-wrap:anywhere}
+p{margin:10px 0 18px}
+section{background:white;border:1px solid #cddcdc;border-radius:12px;padding:18px;margin:14px 0}
+button{border-radius:8px;border:1px solid #10665f;background:#10665f;color:white;font:inherit;font-weight:600;cursor:pointer;padding:10px 16px;margin:0 6px 8px 0}
+#clear{background:transparent;color:#10665f}
+small{display:block;color:#40545a}
+pre,textarea{font:.9rem/1.55 monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;width:100%;padding:12px;background:#eef3f4;border:0;border-radius:6px;color:inherit}
+textarea{height:10em;resize:vertical}
+summary{cursor:pointer;font-weight:600;color:#10665f}
+#status{font-weight:600}
+</style>
+<header>OFFLINE &nbsp; / &nbsp; ANDROID STORAGE</header>
+<h1>Check a .nomedia copy</h1>
+<p>Select a file to compare its SHA-256 fingerprint with the 544-byte sample from December 14. This page contains only the reference fingerprint. Choose two files for a direct byte comparison. Files stay on this page. Nothing is executed, edited or uploaded.</p>
+<noscript>Open this file in a browser with JavaScript enabled.</noscript>
+<input type="file" id="files" multiple hidden>
+<button id="pick">Choose files</button><button id="clear">Clear</button>
+<small>Up to two files, 1 MiB each. If a dotfile is hidden, rename a copy in your file manager first.</small>
+<p id="status" role="status"></p>
+<div id="results"></div>
+<small>A file signature is a clue. This check cannot determine who wrote a file, prove encryption or detect malware. Clear the results when finished.</small>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const hex=b=>Array.from(b,n=>n.toString(16).padStart(2,'0')).join('');
+function identify(bytes){
+ if(!bytes.length)return 'Empty file';
+ const prefix=hex(bytes.slice(0,16));
+ for(const [signature,name] of [['7f454c46','ELF'],['6465780a','Android DEX'],['504b0304','ZIP family'],['1f8b08','gzip'],['89504e470d0a1a0a','PNG'],['ffd8ff','JPEG'],['255044462d','PDF'],['53514c69746520666f726d6174203300','SQLite 3']]){
+   if(prefix.startsWith(signature))return name+' prefix';
+ }
+ return 'No match in this short signature list';
+}
+function element(tag,value,parent){
+ const node=document.createElement(tag);
+ node.textContent=value;
+ parent.append(node);
+ return node;
+}
+let records=[];
+$('pick').onclick=()=>$('files').click();
+$('clear').onclick=()=>{
+ records=[]; $('results').replaceChildren(); $('status').textContent=''; $('files').value='';
+};
+async function show(file){
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ let hash='Unavailable in this browser';
+ try{hash=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)))}catch{}
+ let utf='Valid UTF-8 byte sequence';
+ try{new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{utf='Invalid UTF-8. Do not save as text.'}
+ const panel=element('section','',$('results'));
+ element('h2',file.name,panel);
+ element('small',bytes.length+' bytes · '+identify(bytes),panel);
+ element('small',utf,panel);
+ const header=hex(bytes.slice(0,16)).match(/../g);
+ const reference='f87776d664f9b831e08337a29e1919f6c9fe680a6854d50a6ebfbe6216881f87';
+ const verdict=bytes.length!==544?'Different size from the December 14 sample.':hash===reference?'Matches the December 14 sample by SHA-256.':hash.length===64?'Same size, different SHA-256 from the December 14 sample.':'SHA-256 unavailable. Select your original copy too for a direct comparison.';
+ element('p',verdict,panel).style.fontWeight='bold';
+ element('pre','First '+Math.min(bytes.length,16)+' bytes (hex)\n'+(header?header.join(' '):'—')+'\n\nSHA-256\n'+hash,panel);
+ if(bytes.length && bytes.length<=65536){
+   const details=element('details','',panel);
+   element('summary','Show complete file as Base64',details);
+   element('p','This reveals the full file. Share only if you are comfortable sharing all its contents.',details);
+   const area=element('textarea','',details);
+   area.setAttribute('aria-label','Full file in Base64');
+   area.readOnly=true;
+   area.spellcheck=false;
+   details.ontoggle=()=>{
+     let raw='';
+     if(details.open) for(const byte of bytes)raw+=String.fromCharCode(byte);
+     area.value=btoa(raw);
+   };
+   area.onclick=()=>area.select();
+ }
+ records.push(bytes);
+}
+$('files').onchange=async e=>{
+ const files=Array.from(e.target.files);
+ e.target.value='';
+ if(!files.length)return;
+ if(files.length+records.length>2){$('status').textContent='Clear results before adding more than two files.';return}
+ if(files.some(f=>f.size>1048576)){$('status').textContent='Choose files no larger than 1 MiB each.';return}
+ $('clear').disabled=$('pick').disabled=true;
+ try{
+   for(const file of files)await show(file);
+   const [a,b]=records;
+   $('status').textContent=!b?'For an optional byte comparison, choose a second file.':a.length===b.length && a.every((v,i)=>v===b[i])?'Identical bytes in both files.':'The files differ.';
+ }catch{$('status').textContent='Could not read the selection. Try a local copy in your browser.'}
+ finally{$('clear').disabled=$('pick').disabled=false}
+};
+</script>
+</html>

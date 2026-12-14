@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"example_only","arguments":{}}}
+{"jsonrpc":"2.0","id":1,"result":{"content":[]}}
+{"jsonrpc":"2.0","id":2,"method":"message/send","params":{}}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"Synthetic example"}}
+{"note":"An untrusted field mentioning tools/call is not a protocol request."}

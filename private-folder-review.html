@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'; object-src 'none'">
+<title>Private folder review</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.55 system-ui,sans-serif;color:#172e39;background:#f5f6f3;max-width:780px;margin:auto;padding:30px 18px 70px}
+header{font-size:13px;font-weight:700;letter-spacing:.1em;color:#00635b}
+h1{font-size:clamp(26px,5vw,36px);margin:8px 0;line-height:1.2;letter-spacing:-.03em}
+h2{font-size:20px;margin:0 0 8px}
+p{margin:10px 0 15px}
+section{background:white;border:1px solid #cbd8d6;padding:16px;border-radius:12px;margin:16px 0}
+button,input{font:inherit}
+button,input::file-selector-button{border:1px solid #00635b;background:#00635b;color:white;border-radius:7px;padding:10px 14px;font-weight:600;cursor:pointer}
+input{width:100%;display:block;margin:6px 0;padding:5px;border:1px solid #8badab;border-radius:9px;background:white;color:#203c47}
+input::file-selector-button{margin-right:10px}
+button{font-size:15px;padding:10px 13px;background:transparent;color:#00635b}
+small,details,p.note{font-size:14px;color:#405762}
+summary{color:#00635b;cursor:pointer;font-weight:650;padding:8px 0}
+#disabled,.warn{border-left:4px solid #aa5214;background:#fff1dd;color:#693a0b;padding:10px 12px}
+#status{font-weight:600}
+#total{padding:16px;border-radius:12px;background:#e3f2ed;color:#114c45}
+code{overflow-wrap:anywhere}
+.row{border-top:1px solid #dbe3e3;padding:8px 0}
+.row b{color:#065c56}
+:focus-visible{outline:3px solid #cb671a;outline-offset:2px}
+</style>
+<body>
+<header>OFFLINE &nbsp; / &nbsp; MCP + A2A</header>
+<h1>Private folder review</h1>
+<p>Use a local copy of files you’re authorized to review. This page reads data offline. It never runs selected scripts, calls an AI or saves a history.</p>
+<div id="disabled">Inactive preview. Open this saved HTML file in a browser with JavaScript enabled. You can disconnect before opening it.</div>
+<section>
+<label for="files"><strong>Choose files</strong></label>
+<input type="file" multiple id="files" aria-describedby="help" disabled>
+<div id="folderbox" hidden><label for="folder"><strong>Or choose a folder with subfolders</strong></label>
+<input type="file" multiple webkitdirectory id="folder" disabled>
+<small>Your browser may say “Upload” when granting access to a folder. This offline page has no upload destination. Only files the picker supplies are included.</small></div>
+<small id="help">Up to 500 files per session, 32 MiB per file. JSON, JSONL, .old, .gz and .jsongz are checked for structured records. Scripts and other formats get an inventory entry.</small>
+<p id="status" role="status">No files selected.</p>
+<button type="button" id="clear">Clear session</button>
+</section>
+<div id="total" hidden></div>
+<p class="note"><strong>How to interpret this</strong> &nbsp;A request in a log can be a test, a replay or fabricated text. Check independent activity records for actual effects. A zero count cannot rule out an incident.</p>
+<details>
+<summary>Coverage and privacy</summary>
+<p>Checks JSON-RPC 2.0 objects with a method, result or error. Counts familiar method names, never their arguments. Looks at the root or one level inside <code>request</code>, <code>response</code>, <code>message</code>, <code>payload</code> or <code>data</code>. Only the first matching object per record counts. Results and errors are unpaired. Repeated records count each time.</p>
+<p>Reads UTF-8 JSON objects and arrays up to 2 MiB, or JSON Lines with up to 100,000 records or 200,000 lines per file. Lines use a character limit of 2,097,152 after UTF-8 decoding. Unsupported data, including archive contents, CSV, screenshots and plain chat transcripts, cannot be interpreted here. One record per line is required for larger files. A gzip header triggers one in-memory decompression pass with a 32 MiB output limit. Concatenated gzip support varies by browser. Nested compression and archives are unsupported. The page treats .old as a possible backup and checks for JSON. It never imports code.</p>
+<p>The page shows fixed labels, counts, positions and sizes. Optional SHA-256 fingerprints use the browser’s local cryptography API. Keep fingerprints private. No message bodies or arguments are displayed. A private button can show a filename as plain text. Treat filenames as untrusted. File fingerprints cover the original bytes. Exact file matches are marked when hashing works. Repeated files still count in totals. Clear the session and close the tab when done. Your browser and operating system may retain their own recent-file history.</p>
+</details>
+<div id="filters" hidden><label for="filter">Show files </label>
+<select style="padding:9px;font:inherit;max-width:100%" id="filter">
+<option value="all">All</option>
+<option value="rpc">With JSON-RPC records</option>
+<option value="problem">Skipped, unreadable or partial</option>
+<option value="script">Script extensions</option>
+<option value="gzip">Gzip data</option>
+<option value="duplicate">Duplicate copies</option>
+</select></div>
+<div id="results"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const picker=$('files');
+const labels=['MCP tool calls','MCP resource reads','MCP prompt requests','MCP sampling or elicitation','MCP discovery','A2A message requests','A2A task operations','Session or ping','Other methods','Result records','Error records','Other JSON','Unreadable or oversized lines'];
+const groups=[
+ ['tools/call'],['resources/read'],['prompts/get'],['sampling/createMessage','elicitation/create'],
+ ['tools/list','prompts/list','resources/list','resources/templates/list','roots/list'],
+ ['message/send','message/stream','SendMessage','SendStreamingMessage','tasks/send','tasks/sendSubscribe'],
+ ['tasks/get','tasks/cancel','tasks/list','tasks/resubscribe','tasks/pushNotificationConfig/set','tasks/pushNotificationConfig/get','GetTask','CancelTask','ListTasks','SubscribeToTask'],
+ ['initialize','notifications/initialized','ping']
+];
+const methods=new Map();
+groups.forEach((g,i)=>g.forEach(m=>methods.set(m,i)));
+const own=(x,k)=>Object.prototype.hasOwnProperty.call(x,k);
+function classify(obj){
+ if(!obj||typeof obj!=='object'||Array.isArray(obj))return 11;
+ for(const key of ['', 'request','response','message','payload','data']){
+  if(key&&!own(obj,key))continue;
+  const x=key?obj[key]:obj;
+  if(!x||typeof x!=='object'||x.jsonrpc!=='2.0')continue;
+  if(typeof x.method==='string')return methods.has(x.method)?methods.get(x.method):8;
+  if(own(x,'id')&&own(x,'error'))return 10;
+  if(own(x,'id')&&own(x,'result'))return 9;
+ }
+ return 11;
+}
+function make(parent,tag,text,cls){
+ const node=document.createElement(tag);
+ node.textContent=text;
+ if(cls)node.className=cls;
+ parent.appendChild(node);
+ return node;
+}
+const limit=2097152, maxRecords=100000;
+let token=0,files=0,unsupported=0,partial=0,totals=labels.map(()=>0);
+const yieldUI=()=>new Promise(resolve=>setTimeout(resolve,0));
+async function parse(bytes,session){
+ const counts=labels.map(()=>0),pos=labels.map(()=>[]);
+ let kind='line',truncated=false,num=0;
+ function mark(i,n){counts[i]++;if(pos[i].length<4)pos[i].push(n)}
+ const s=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+ if(!s.trim())throw new Error();
+ let root,whole=false;
+ if(bytes.length<=limit){
+  try{root=JSON.parse(s);whole=true}catch(e){}
+ }
+ if(whole){
+   const array=Array.isArray(root)?root:[root];
+   kind='item';
+   truncated=array.length>maxRecords;
+   for(let i=0;i<Math.min(maxRecords,array.length);i++){
+    if(i%2000===0){await yieldUI();if(token!==session)return null}
+    mark(classify(array[i]),i+1);
+   }
+ }else{
+   let line=0;
+   for(let start=0;start<s.length;){
+    if(line%2000===0){await yieldUI();if(token!==session)return null}
+    if(line>=200000){truncated=true;break}
+    let end=s.indexOf('\n',start);if(end<0)end=s.length;
+    const part=s.slice(start,end);start=end+1;line++;
+    if(!part.trim())continue;
+    if(num++>=maxRecords){truncated=true;break}
+    if(part.length>limit){mark(12,line);continue}
+    try{mark(classify(JSON.parse(part)),line)}catch(e){mark(12,line)}
+   }
+ }
+ return {counts,pos,kind,truncated};
+}
+
+const folder=$('folder'),budget=32*1024*1024,hashes=new Map();
+let scripts=0,compressed=0,inventory=0,duplicates=0,hashed=0,logs=0;
+function filter(){
+ const f=$('filter').value;
+ for(const item of $('results').children)item.hidden=f!=='all'&&!item.classList.contains(f);
+}
+$('filter').onchange=filter;
+function summary(){
+ const total=$('total');
+ total.hidden=false;total.textContent='';
+ const sum=totals.reduce((a,b)=>a+b,0);
+ make(total,'h2','Session totals');
+ make(total,'div','Files '+files+' · Parsed '+logs+' · Inventory only '+inventory+' · Skipped or unreadable '+unsupported);
+ make(total,'div','Partial logs '+partial+' · Script names '+scripts+' · Gzip headers '+compressed);
+ make(total,'div','Fingerprinted '+hashed+' · Duplicate copies '+duplicates+' (included in counts)');
+ make(total,'div','JSON-RPC records '+(sum-totals[11]-totals[12])+' · Other JSON '+totals[11]+' · Unreadable lines '+totals[12]);
+ make(total,'div','MCP tool calls '+totals[0]+' · A2A messages '+totals[5]+' · A2A task operations '+totals[6]);
+ $('filters').hidden=false;filter();
+}
+async function inflate(bytes,session){
+ const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+ const chunks=[];
+ let size=0;
+ try{
+   while(true){
+     const {value,done}=await reader.read();
+     if(done)break;
+     size+=value.length;
+     if(size>budget||session!==token)throw new RangeError();
+     chunks.push(value);
+   }
+ }finally{try{await reader.cancel()}catch(e){}}
+ const result=new Uint8Array(size);
+ let offset=0;
+ for(const chunk of chunks){result.set(chunk,offset);offset+=chunk.length}
+ return result;
+}
+function isGzip(bytes){return bytes[0]===31&&bytes[1]===139}
+async function review(file,n,session){
+ const box=make($('results'),'section','');
+ make(box,'h2','File '+n+' · '+file.size.toLocaleString()+' bytes');
+ const title=file.name.toLowerCase();
+ const base=title.replace(/(?:\.(?:bak|gz|old|orig|[0-9]+))+$/,'');
+ const script=/\.(?:sh|bash|zsh|ps1|pyw?|bat|cmd|js|mjs|vbs)$/.test(base);
+ if(script){box.classList.add('script');scripts++}
+ const show=make(box,'button','Show private name');
+ const name=make(box,'code','');
+ name.hidden=true;
+ show.onclick=()=>{
+   name.hidden=!name.hidden;
+   name.textContent=name.hidden?'':' '+JSON.stringify(file.webkitRelativePath||file.name).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'?');
+   show.textContent=name.hidden?'Show private name':'Hide name';
+ };
+ function problem(message){unsupported++;box.classList.add('problem');make(box,'p',message,'warn')}
+ function indexOnly(message){inventory++;make(box,'p',message,'note')}
+ if(file.size>budget){problem('Above 32 MiB. File was skipped.');return}
+ let bytes;
+ try{bytes=new Uint8Array(await file.arrayBuffer())}
+ catch(e){if(session===token)problem('Read failed. Try a local copy in an updated browser.');return}
+ if(session!==token)return;
+ let hash;
+ try{hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>('0'+x.toString(16)).slice(-2)).join('')}catch(e){}
+ if(session!==token)return;
+ if(hash){
+   hashed++;
+   if(hashes.has(hash)){
+     duplicates++;box.classList.add('duplicate');
+     make(box,'p','SHA-256 matches file '+hashes.get(hash)+'.');
+   }else hashes.set(hash,n);
+   const details=make(box,'details','');
+   make(details,'summary','Private SHA-256 fingerprint');
+   make(details,'code',hash);
+ }else make(box,'small','SHA-256 unavailable in this browser.');
+ const gzip=isGzip(bytes);
+ if(gzip){compressed++;box.classList.add('gzip');make(box,'small','Gzip header detected.')}
+ if(script){indexOnly('Script extension. Inventory only.');return}
+ if(!bytes.length){indexOnly('Empty file.');return}
+ if(gzip){
+   if(typeof DecompressionStream==='undefined'){problem('Gzip support unavailable. Try a recent browser.');return}
+   try{bytes=await inflate(bytes,session)}
+   catch(e){if(session===token)problem(e instanceof RangeError?'Expanded size exceeds 32 MiB. Stopped.':'Gzip stream unreadable or unsupported.');return}
+   if(session!==token)return;
+   if(isGzip(bytes)){problem('Nested compression. Stopped after one layer.');return}
+   make(box,'small','Expanded in memory to '+bytes.length.toLocaleString()+' bytes.');
+ }
+ const declared=/\.(?:json|jsonl|ndjson|jsongz|jsonlgz|log)$/.test(base);
+ const backup=/\.(?:old|bak)(?:\.|$)/.test(title);
+ const prefix=new TextDecoder().decode(bytes.subarray(0,4096)).trimStart();
+ if(!declared&&!/^[\[{]/.test(prefix)){
+   if(/\.(?:jsongz|gz)$/.test(title)&&!gzip){problem('Compressed extension, no gzip header or JSON prefix.');return}
+   indexOnly(backup?'Backup extension. No JSON prefix detected.':'Other format. Inventory only.');return
+ }
+ let parsed;
+ try{parsed=await parse(bytes,session)}
+ catch(e){if(token===session)problem('No readable UTF-8 JSON data.');return}
+ if(!parsed||token!==session)return;
+ const {counts,pos,kind,truncated}=parsed;
+ if(!counts.slice(0,12).some(Boolean))problem('No JSON records found. Check the format.');
+ else{
+   logs++;
+   if(truncated||counts[12]){partial++;box.classList.add('problem')}
+ }
+ if(counts.slice(0,11).some(Boolean))box.classList.add('rpc');
+ if(truncated)make(box,'p','Partial count. Reached record or line limit.','warn');
+ if(counts[12])make(box,'p','Unreadable lines. Line counts assume JSONL.','warn');
+ counts.forEach((count,i)=>{
+   if(!count)return;
+   totals[i]+=count;
+   const row=make(box,'div','','row');
+   make(row,'b',labels[i]+' · '+count);
+   make(row,'div','First '+kind+(count===1?'':'s')+' · '+pos[i].join(', '),'note');
+ });
+}
+function busy(on){picker.disabled=folder.disabled=on}
+$('clear').onclick=()=>{
+ token++;files=unsupported=partial=scripts=compressed=inventory=duplicates=hashed=logs=0;
+ hashes.clear();totals.fill(0);$('filter').value='all';$('filters').hidden=true;
+ $('results').textContent='';$('total').textContent='';$('total').hidden=true;
+ $('status').textContent='Session cleared.';picker.value=folder.value='';busy(false);
+};
+picker.onchange=folder.onchange=async function(){
+ if(files+this.files.length>500){this.value='';$('status').textContent='Choose a smaller subfolder or clear this session. Limit of 500 files.';return}
+ const selected=Array.from(this.files);this.value='';
+ if(!selected.length)return;
+ const session=token;
+ busy(true);
+ try{
+   for(const file of selected){
+     $('status').textContent='Reading file '+(++files)+'…';
+     await review(file,files,session);
+     if(token!==session)return;
+     if(files%10===0){summary();await yieldUI();if(token!==session)return}
+   }
+   summary();
+   $('status').textContent='Review complete. Check skipped and partial files.';
+ }catch(e){
+   if(session===token){summary();$('status').textContent='Stopped early. Some files may be missing.'}
+ }finally{if(session===token)busy(false)}
+};
+$('disabled').hidden=true;$('folderbox').hidden=!('webkitdirectory' in folder);busy(false);
+</script>
+</body>
+</html>

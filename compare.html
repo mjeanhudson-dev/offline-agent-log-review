@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>File check · Offline</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 18px 60px;max-width:660px;font:16px/1.5 system-ui,sans-serif;background:#f4f6f6;color:#112d34}
+header{font-weight:700;font-size:.8rem;letter-spacing:.14em;color:#09665f}
+h1{font-size:2rem;line-height:1.1;letter-spacing:-.03em;margin:10px 0}
+h2{font-size:1.1rem;margin:0 0 10px;overflow-wrap:anywhere}
+p{margin:10px 0 18px}
+section{background:white;border:1px solid #cddcdc;border-radius:12px;padding:18px;margin:14px 0}
+button{border-radius:8px;border:1px solid #10665f;background:#10665f;color:white;font:inherit;font-weight:600;cursor:pointer;padding:10px 16px;margin:0 6px 8px 0}
+#clear{background:transparent;color:#10665f}
+small{display:block;color:#40545a}
+pre,textarea{font:.9rem/1.55 monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;width:100%;padding:12px;background:#eef3f4;border:0;border-radius:6px;color:inherit}
+textarea{height:10em;resize:vertical}
+summary{cursor:pointer;font-weight:600;color:#10665f}
+#status{font-weight:600}
+
+#files{display:block;background:#fff;border:1px solid #aec7c4;border-radius:9px;width:100%;padding:6px;min-height:56px;font:inherit;cursor:pointer}
+#files::file-selector-button{color:#fff;background:#10665f;padding:12px 16px;min-height:46px;border:0;border-radius:6px;margin-right:10px;font:inherit;font-weight:600}
+#preview{padding:12px;border-left:4px solid #a45722;background:#fff5df}
+label{display:block;font-weight:600;margin-bottom:6px}
+#manual{margin:16px 0}
+#paste{height:6em;font-size:16px;background:white;border:1px solid #aec7c4}
+#clear{margin:0}
+#status:empty{display:none}
+#ref{display:block;word-break:break-all;font-size:14px;padding:10px 0;color:#46595d}
+#refline{margin-top:20px}
+h1{font-size:1.75rem}
+</style>
+<body>
+<header>OFFLINE &nbsp; / &nbsp; FILE CHECK</header>
+<h1>Compare two files</h1>
+<p>Choose a reference file, then a second copy to compare. Only this page reads the selected bytes. Nothing is uploaded.</p>
+<p id="preview"><strong>Checker inactive.</strong> Download this HTML file and open it in a browser with JavaScript enabled.</p>
+<label id="prompt" for="files">Select a local file up to 1 MiB</label>
+<input type="file" id="files" aria-describedby="help">
+<p id="help"><small>If tapping does nothing, open the downloaded page in Chrome or Samsung Internet. If .nomedia is hidden, copy it to Documents and rename the copy sample.bin.</small></p>
+<details id="manual">
+<summary>Use a SHA-256 hash or Base64 instead</summary>
+<p>Paste the file’s SHA-256 fingerprint, or select Base64 to paste the complete file. Text copied from a binary file in a text editor cannot be used.</p>
+<label for="format">Input format</label>
+<select id="format" style="font:inherit;padding:8px;margin-bottom:12px"><option value="hash">SHA-256 (64 hex digits)</option><option value="base64">Base64 (file contents)</option></select>
+<label for="paste">Paste here</label>
+<textarea id="paste" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="1500000"></textarea>
+<button id="check" type="button">Compare</button>
+</details>
+<button id="clear" type="button">Clear</button>
+<p id="status" role="status"></p>
+<div id="results"></div>
+<small id="refline">Reference SHA-256</small>
+<code id="ref">Choose a file or paste its SHA-256.</code>
+<small>A matching hash identifies the same content. It cannot identify the writer or assess safety.</small>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let reference='';
+function setReference(hash){reference=hash;$('ref').textContent=hash||'Choose a file or paste its SHA-256.'}
+const hex=b=>Array.from(b,n=>('0'+n.toString(16)).slice(-2)).join('');
+function identify(bytes){
+ if(!bytes.length)return 'Empty file';
+ const prefix=hex(bytes.slice(0,16));
+ for(const [signature,name] of [['7f454c46','ELF'],['6465780a','Android DEX'],['504b0304','ZIP family'],['1f8b08','gzip'],['89504e470d0a1a0a','PNG'],['ffd8ff','JPEG'],['255044462d','PDF'],['53514c69746520666f726d6174203300','SQLite 3']]){
+   if(prefix.startsWith(signature))return name+' prefix';
+ }
+ return 'No match in this short signature list';
+}
+function element(tag,value,parent){
+ const node=document.createElement(tag);
+ node.textContent=value;
+ parent.append(node);
+ return node;
+}
+
+// SHA-256 fallback for local Android viewers without Web Crypto. Inputs limited to 1 MiB.
+function localDigest(bytes){
+ const h=new Uint32Array(8),k=new Uint32Array(64);
+ for(let n=2,i=0;i<64;n++){
+   let prime=true;
+   for(let j=2;j*j<=n;j++) if(n%j===0){prime=false;break}
+   if(!prime)continue;
+   if(i<8)h[i]=Math.sqrt(n)*4294967296;
+   k[i++]=Math.cbrt(n)*4294967296;
+ }
+ const data=new Uint8Array(Math.ceil((bytes.length+9)/64)*64);
+ data.set(bytes); data[bytes.length]=128;
+ const view=new DataView(data.buffer);
+ view.setUint32(data.length-4,bytes.length*8);
+ const r=(v,n)=>(v>>>n)|(v<<(32-n));
+ const w=new Uint32Array(64);
+ for(let pos=0;pos<data.length;pos+=64){
+   let [a,b,c,d,e,f,g,z]=h;
+   for(let i=0;i<64;i++){
+     if(i<16)w[i]=view.getUint32(pos+4*i);
+     else{
+       const u=w[i-15],v=w[i-2];
+       w[i]=w[i-16]+(r(u,7)^r(u,18)^(u>>>3))+w[i-7]+(r(v,17)^r(v,19)^(v>>>10));
+     }
+     const t=z+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+k[i]+w[i];
+     const q=(r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c));
+     z=g;g=f;f=e;e=(d+t)|0;d=c;c=b;b=a;a=(t+q)|0;
+   }
+   [a,b,c,d,e,f,g,z].forEach((v,j)=>h[j]+=v);
+ }
+ return Array.from(h,x=>('00000000'+x.toString(16)).slice(-8)).join('');
+}
+async function digest(bytes){
+ try{return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)))}
+ catch(err){return localDigest(bytes)}
+}
+function readFile(file){
+ return new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(new Uint8Array(reader.result));
+   reader.onerror=reader.onabort=()=>reject(new Error('Could not read that file. Try a copy saved in Documents.'));
+   reader.readAsArrayBuffer(file);
+ });
+}
+let records=[];
+function busy(value){
+ for(const id of ['clear','check','files','format','paste'])$(id).disabled=value;
+}
+$('clear').onclick=()=>{
+ records=[]; setReference(''); $('results').textContent=''; $('status').textContent=''; $('files').value=''; $('paste').value='';
+ $('manual').open=false; $('prompt').textContent='Select a local file up to 1 MiB';
+};
+async function show(name,bytes){
+ const hash=await digest(bytes);
+ let utf='Valid UTF-8 byte sequence';
+ try{new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{utf='Invalid UTF-8. Do not save as text.'}
+ const panel=element('section','',$('results'));
+ element('h2','File '+(records.length+1),panel);
+ element('small',bytes.length+' bytes · '+identify(bytes),panel);
+ element('small',utf,panel);
+ const header=hex(bytes.slice(0,16)).match(/../g);
+
+ const verdict=!reference?'Reference file set.':hash===reference?'Matches the reference SHA-256.':'Different SHA-256 from the reference.';
+ if(!reference)setReference(hash);
+ element('p',verdict,panel).style.fontWeight='bold';
+ element('pre','First '+Math.min(bytes.length,16)+' bytes (hex)\n'+(header?header.join(' '):'—')+'\n\nSHA-256\n'+hash,panel);
+ if(bytes.length && bytes.length<=65536){
+   const details=element('details','',panel);
+   element('summary','Show complete file as Base64',details);
+   element('p','This reveals the full file. Share only if you are comfortable sharing all its contents.',details);
+   const area=element('textarea','',details);
+   area.setAttribute('aria-label','Full file in Base64');
+   area.readOnly=true;
+   area.spellcheck=false;
+   details.ontoggle=()=>{
+     let raw='';
+     if(details.open) for(const byte of bytes)raw+=String.fromCharCode(byte);
+     area.value=btoa(raw);
+   };
+   area.onclick=()=>area.select();
+ }
+ records.push(bytes);
+}
+
+async function add(name,read){
+ if(records.length>=2){$('status').textContent='Clear the two results before adding another file.';return}
+ busy(true);
+ $('status').textContent='Checking…';
+ try{
+   const bytes=await read();
+   if(bytes.length>1048576)throw new Error('Choose a file no larger than 1 MiB.');
+   await show(name,bytes);
+   const [a,b]=records;
+   $('status').textContent=!b?'Choose another file for a direct byte comparison.':a.length===b.length && a.every((v,i)=>v===b[i])?'Identical bytes in both files.':'The files differ.';
+   $('prompt').textContent=b?'Clear results to start again':'Select a second file (optional)';
+   $('manual').open=false;
+   $('paste').value='';
+ }catch(err){$('status').textContent=err.message||'File could not be read.'}
+ finally{busy(false)}
+}
+$('files').onchange=async function(){
+ const file=this.files[0];
+ if(!file)return;
+ if(file.size>1048576)$('status').textContent='Choose a file no larger than 1 MiB.';
+ else await add('Local file',()=>readFile(file));
+ this.value='';
+};
+$('check').onclick=()=>{
+ const value=$('paste').value.replace(/\s/g,'');
+ if($('format').value==='hash'){
+   const hash=value.toLowerCase();
+   if(!/^[a-f0-9]{64}$/.test(hash)){$('status').textContent='Enter all 64 hexadecimal digits.';return}
+   if(!reference){setReference(hash);$('status').textContent='Reference hash set. Select a file or paste a second hash.'}
+   else $('status').textContent=hash===reference?'Hash matches the reference.':'Hash differs from the reference.';
+   $('paste').value='';
+   return;
+ }
+ try{
+   if(!value)throw new Error();
+   const raw=atob(value);
+   const bytes=new Uint8Array(raw.length);
+   for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+   add('Pasted Base64',()=>bytes);
+ }catch(err){$('status').textContent='Enter valid Base64 file contents.'}
+};
+$('preview').hidden=true;
+</script>
+</body>
+</html>
