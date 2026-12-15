@@ -26,6 +26,8 @@ EXTRAS = (
     "src/large-history.js", "src/file-io.js", "tests/large-scan.test.cjs",
     "tests/large-history.test.cjs", "tests/file-io.test.cjs", "tests/large-mobile.py",
     "tests/load-engine.cjs",
+    "manifest.webmanifest", "sw.js", "src/sw.js", "tests/sw.test.cjs",
+    "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png",
 )
 
 
